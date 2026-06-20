@@ -1,1 +1,0 @@
-# A class that manage a scene

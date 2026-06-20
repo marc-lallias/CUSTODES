@@ -1,39 +1,38 @@
 import sys
-sys.path.insert(0, "/home/claude/scene_lib")
+sys.path.insert(0, "./pics/scene_lib")
 import numpy as np
 import pyvista as pv
-pv.OFF_SCREEN = True
 
-from scene import Scene
-from visualize import Visualizer
+from src.scene import Scene
+from src.visualize import Visualizer
 
 # Build a scene with a camera ring
 scene = Scene.mock(center=(0, 0, 2000), size=4000)
 scene.ring_of_cameras(6, radius=1500, z=0.0)
 print(scene)
 
-obj_s = scene.center + np.array([-300, -200, 100], np.float32)
-obj_e = scene.center + np.array([300, 200, -100], np.float32)
+obj_s = scene.center + np.array([-2000, -200, 100], np.float32)
+obj_e = scene.center + np.array([2000, 200, -100], np.float32)
 
 viz = Visualizer(scene, off_screen=True)
 
 # 1. cube alone
 viz.reset(); viz.plot_cube()
-viz.save("/home/claude/pv_cube.png"); print("cube ok")
+viz.save("./pics/pv_cube.png"); print("cube ok")
 
 # 2. one camera + frustum
 viz.reset(); viz.plot_camera(scene.cameras[0]); viz.plot_frustum(scene.cameras[0])
-viz.save("/home/claude/pv_cam.png"); print("cam+frustum ok")
+viz.save("./pics/pv_cam.png"); print("cam+frustum ok")
 
 # 3. empty voxel grid
 viz.reset(); viz.plot_cube(); viz.plot_voxel_grid(dims=(12, 12, 12))
-viz.save("/home/claude/pv_grid.png"); print("voxel grid ok")
+viz.save("./pics/pv_grid.png"); print("voxel grid ok")
 
 # 4. full scene with frustums + path + rays
 viz.reset()
-viz.plot_scene(obj_s, obj_e, with_frustums=True)
+viz.plot_scene(obj_s, obj_e, with_frustums=False)
 viz.plot_rays(0.5 * (obj_s + obj_e))
-viz.save("/home/claude/pv_scene.png"); print("full scene ok")
+viz.save("./pics/pv_scene.png"); print("full scene ok")
 
 # 5. a synthetic "carved" voxel volume: a fuzzy blob along the object path
 nx = ny = nz = 24
@@ -50,14 +49,14 @@ for t in np.linspace(0, 1, 12):
 vol /= vol.max()
 print("voxel volume occupancy >0.2:", int((vol > 0.2).sum()), "cells")
 
+viz.off_screen = False
 # 6. threshold (solid cells) render
 viz.reset(); viz.plot_cube()
 viz.plot_voxels(vol, threshold=0.2)
-viz.save("/home/claude/pv_voxels_solid.png"); print("solid voxels ok")
+viz.show()
 
-# 7. volume render overlaid on scene
 viz.reset()
 viz.plot_scene(voxels=vol, voxel_threshold=None, with_frustums=False)
-viz.save("/home/claude/pv_voxels_volume.png"); print("volume render ok")
+viz.show()
 
 print("\nALL PV OK")

@@ -1,1 +1,5 @@
 venv
+.vscode/settings.json
+*pics*
+*cache*
+notebook/*.png

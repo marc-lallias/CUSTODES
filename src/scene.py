@@ -18,8 +18,8 @@ import json
 import math
 import numpy as np
 
-from coordinates import CoordinateSystem
-from camera import Camera
+from src.coordinates import CoordinateSystem
+from src.camera import Camera
 
 
 @dataclass
@@ -147,20 +147,60 @@ class Scene:
         ts = np.linspace(0, 1, max(2, samples))[:, None]
         return list(np.asarray(a) * (1 - ts) + np.asarray(b) * ts)
 
+    def pixel_to_sky_gps(self, camera, u, v, altitude_m):
+        """
+        Where pixel (u, v) of `camera` looks, on a sky shell at a real-world
+        ALTITUDE (metres above sea level, i.e. GPS alt). Returns (lat, lon, alt)
+        in gps mode, or world [x,y,z] in mock mode, or None if the ray misses.
+        """
+        # convert target altitude to world z (anchor alt = origin[2] in gps)
+        world_z = (altitude_m - self.coords.origin[2]) if self.coords.is_gps else altitude_m
+        hit = camera.pixel_to_altitude(u, v, world_z)
+        if hit is None:
+            return None
+        return self.coords.from_world(hit)
+
+    def camera_footprint(self, camera, altitude_m, nu=2, nv=2):
+        """
+        The patch of a sky-shell (at altitude_m) covered by the camera's whole
+        sensor. Returns a world-point grid of shape (nv, nu, 3) sampling the
+        image corners/edges; nu=nv=2 gives just the 4 image corners. Points that
+        miss the shell are NaN.
+        """
+        world_z = (altitude_m - self.coords.origin[2]) if self.coords.is_gps else altitude_m
+        us = np.linspace(0, camera.width - 1, nu)
+        vs = np.linspace(0, camera.height - 1, nv)
+        grid = np.full((nv, nu, 3), np.nan)
+        for j, v in enumerate(vs):
+            for i, u in enumerate(us):
+                hit = camera.pixel_to_altitude(u, v, world_z)
+                if hit is not None:
+                    grid[j, i] = hit
+        return grid
+
     # ----------------------------------------------------------------- #
     #  Camera management ("popping" cameras into the scene)
     # ----------------------------------------------------------------- #
     def add_camera(self, raw_position=None, *, camera: Camera = None,
                    yaw=0.0, pitch=0.0, roll=0.0, fov_degrees=90.0,
-                   width=640, height=480, camera_id=None) -> Camera:
+                   width=640, height=480, camera_id=None,
+                   azimuth=None, elevation=None) -> Camera:
         """
         Add a camera to the scene. Either pass a ready-made `camera=`, or a raw
         position (mock [x,y,z] or gps [lat,lon,alt]) plus pose to build one.
+
+        Pose can be given as engine `yaw`/`pitch`, OR as real-world `azimuth`
+        (0=N, 90=E, clockwise) / `elevation` (above horizon). If azimuth or
+        elevation is supplied it overrides yaw/pitch respectively.
         Returns the Camera that was added.
         """
         if camera is None:
             if camera_id is None:
                 camera_id = len(self.cameras)
+            if azimuth is not None:
+                yaw = Camera.azimuth_to_yaw(azimuth)
+            if elevation is not None:
+                pitch = Camera.elevation_to_pitch(elevation)
             camera = Camera.from_raw(camera_id, raw_position, self.coords,
                                      yaw=yaw, pitch=pitch, roll=roll,
                                      fov_degrees=fov_degrees,
