@@ -49,71 +49,9 @@ gscene = Scene.from_gps_origin(47.90, 1.90, 100.0, size=4000, center_offset=(0, 
 print(gscene)
 
 lo, hi = gscene.bounds          # cube corners in world metres
-n = 2                           # however many cameras you want
+n = 3                           # however many cameras you want
 for i, x in enumerate(np.linspace(lo[0], hi[0], n)):
     pos_world = np.array([x, lo[1], 0.0], dtype=float)
     raw = gscene.coords.from_world(pos_world)
     gscene.add_camera(raw, azimuth=0, elevation=30, camera_id=i)
 
-
-# --------------------------------------------------------------------- #
-#  2. Pick a basemap matched to the backend (with offline toggle)
-# --------------------------------------------------------------------- #
-basemap_kwargs = {}
-if BACKEND == "pyvista" and OFFLINE:
-    basemap_kwargs["raster_path"] = GROUND_RASTER
-if BACKEND == "pydeck":
-    basemap_kwargs["api_key"] = PROTOMAPS_API_KEY       # None -> keyless fallback
-    if OFFLINE:
-        basemap_kwargs["pmtiles_path"] = LOCAL_PMTILES
-
-basemap = make_basemap(BACKEND, gscene, offline=OFFLINE, **basemap_kwargs)
-print(f"backend={BACKEND}  offline={OFFLINE}  basemap={type(basemap).__name__}")
-
-
-# --------------------------------------------------------------------- #
-#  3. Build the full scene through the unified visualiser interface
-# --------------------------------------------------------------------- #
-viz_kwargs = {"off_screen": True} if BACKEND == "pyvista" else {}
-viz = make_visualizer(BACKEND, gscene, basemap=basemap, **viz_kwargs)
-
-obj_start = gscene.center + np.array([-300, -200, 100], np.float32)
-obj_end = gscene.center + np.array([300, 200, -100], np.float32)
-
-# optional voxel payload (random occupancy for the demo)
-# voxels = (np.random.rand(8, 8, 8) > 0.85).astype(np.float32)
-# viz.build_scene(with_frustums=True, frustum_distance=4000,
-#                 obj_start=obj_start, obj_end=obj_end, voxels=voxels, voxel_threshold=0.0)
-
-
-viz.build_scene(with_frustums=True, frustum_distance=4000,
-                obj_start=obj_start, obj_end=obj_end, voxel_threshold=0.0)
-
-# Per-camera detail shared by both backends + round-trip camera JSON.
-camera_json_dir = "camera_json"
-os.makedirs(camera_json_dir, exist_ok=True)
-for c in gscene.cameras:
-    viz.add_aim(c)
-    viz.add_pixel_ray(c, 320, 240)
-
-# PyVista-only extras (pixel hit on an altitude shell + the per-pixel cone).
-if isinstance(viz, PyVistaVisualizer):
-    for c in gscene.cameras:
-        viz.plot_pixel_hit(c, 320, 240, world_z=3000, radius=100)
-        viz.plot_pixel_cone(c, 320, 240, length=10000)
-
-
-# --------------------------------------------------------------------- #
-#  4. Output
-# --------------------------------------------------------------------- #
-os.makedirs("html", exist_ok=True)
-if BACKEND == "pyvista":
-    viz.save_image("pics/inline_all.png")     # PNG screenshot
-    viz.to_html("html/inline_all.html")       # interactive 3D HTML (export_html)
-    viz.show()     # PNG screenshot
-else:
-    viz.to_html("html/inline_all.html")       # interactive web map (deck.to_html)
-
-
-viz.close()   # release backend resources (closes the PyVista plotter; no-op for PyDeck)
-print("done.")

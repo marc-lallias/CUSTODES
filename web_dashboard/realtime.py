@@ -73,7 +73,11 @@ class SpherePusher:
                 id=self.layer_id,
                 deck_type="SimpleMeshLayer",   # a real 3D sphere (mesh-layers)
                 data=[{"position": [lng, lat, alt], "radius": 10, "color": [255, 90, 200]}],
-                props={"sizeScale": 1},
+                # props={"sizeScale": 1},
+                props={
+                    "sizeScale": 1,
+                    "transitions": {"getPosition": {"duration": 120, "type": "interpolation"}},
+                },
             ).to_dict()
 
             # No `broadcast=` kwarg here: a plain socketio.emit() from a

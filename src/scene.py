@@ -5,11 +5,9 @@ The Scene class. A Scene is a CUBE volume of the world (the voxel region we
 care about), defined by a center and a size in metres. Cameras are "popped"
 into the scene; the scene owns the CoordinateSystem so every camera shares one
 consistent world frame, whether the user feeds GPS or mock coordinates.
-
 The synthetic-scene generator from the original script lives here as
 `simulate_moving_dot`, refactored to drive Camera objects.
 """
-
 from __future__ import annotations
 from dataclasses import dataclass, field
 import os
@@ -17,7 +15,6 @@ import sys
 import json
 import math
 import numpy as np
-
 from src.coordinates import CoordinateSystem
 from src.camera import Camera
 
@@ -25,12 +22,12 @@ from src.camera import Camera
 @dataclass
 class Scene:
     center: np.ndarray = field(default_factory=lambda: np.zeros(3, np.float32))
-    size: float = 4000.0                       # cube edge length (metres)
+    size: float = 4000.0  # cube edge length (metres)
     coords: CoordinateSystem = field(default_factory=CoordinateSystem)
     cameras: list = field(default_factory=list)
 
     # ----------------------------------------------------------------- #
-    #  Construction
+    # Construction
     # ----------------------------------------------------------------- #
     def __post_init__(self):
         self.center = np.asarray(self.center, dtype=np.float32)
@@ -53,7 +50,7 @@ class Scene:
                    coords=CoordinateSystem(mode="mock"))
 
     # ----------------------------------------------------------------- #
-    #  Cube geometry
+    # Cube geometry
     # ----------------------------------------------------------------- #
     @property
     def half(self) -> float:
@@ -79,7 +76,7 @@ class Scene:
         return bool(np.all(p >= lo) and np.all(p <= hi))
 
     # ----------------------------------------------------------------- #
-    #  Ray / aiming geometry
+    # Ray / aiming geometry
     # ----------------------------------------------------------------- #
     def ray_cube_intersection(self, origin, direction):
         """
@@ -93,9 +90,9 @@ class Scene:
         lo, hi = self.bounds
         t_near, t_far = -np.inf, np.inf
         for i in range(3):
-            if abs(d[i]) < 1e-12:                      # ray parallel to slab
+            if abs(d[i]) < 1e-12:  # ray parallel to slab
                 if o[i] < lo[i] or o[i] > hi[i]:
-                    return None                        # outside the slab -> miss
+                    return None  # outside the slab -> miss
             else:
                 t1 = (lo[i] - o[i]) / d[i]
                 t2 = (hi[i] - o[i]) / d[i]
@@ -103,9 +100,9 @@ class Scene:
                     t1, t2 = t2, t1
                 t_near = max(t_near, t1)
                 t_far = min(t_far, t2)
-                if t_near > t_far:
-                    return None
-        if t_far < 0:                                  # cube entirely behind ray
+        if t_near > t_far:
+            return None
+        if t_far < 0:  # cube entirely behind ray
             return None
         return float(t_near), float(t_far)
 
@@ -113,7 +110,6 @@ class Scene:
         """
         Cast the camera's center ray (boresight, along its forward axis) and
         find where it enters / exits the cube.
-
         Returns a dict:
           {"origin", "direction", "enters", "entry", "exit", "aim_point"}
         where entry/exit are world points (or None if the ray misses), and
@@ -179,7 +175,7 @@ class Scene:
         return grid
 
     # ----------------------------------------------------------------- #
-    #  Camera management ("popping" cameras into the scene)
+    # Camera management ("popping" cameras into the scene)
     # ----------------------------------------------------------------- #
     def add_camera(self, raw_position=None, *, camera: Camera = None,
                    yaw=0.0, pitch=0.0, roll=0.0, fov_degrees=90.0,
@@ -188,7 +184,6 @@ class Scene:
         """
         Add a camera to the scene. Either pass a ready-made `camera=`, or a raw
         position (mock [x,y,z] or gps [lat,lon,alt]) plus pose to build one.
-
         Pose can be given as engine `yaw`/`pitch`, OR as real-world `azimuth`
         (0=N, 90=E, clockwise) / `elevation` (above horizon). If azimuth or
         elevation is supplied it overrides yaw/pitch respectively.
@@ -253,7 +248,7 @@ class Scene:
         raise KeyError(f"no camera with id {camera_id}")
 
     # ----------------------------------------------------------------- #
-    #  Synthetic scene generation (refactored from the original function)
+    # Synthetic scene generation (refactored from the original function)
     # ----------------------------------------------------------------- #
     def simulate_moving_dot(self, out_dir: str, *,
                             obj_start=None, obj_end=None,
@@ -265,7 +260,6 @@ class Scene:
         straight line from obj_start to obj_end (world metres). Writes per-frame
         images and/or a video per camera plus metadata.json. Returns the
         metadata list.
-
         If the scene has no cameras yet, a default ground ring of 4 cameras is
         created automatically. obj_start/obj_end default to a short diagonal
         path near the top of the cube.
@@ -275,24 +269,20 @@ class Scene:
         except ImportError:
             print("ERROR: OpenCV (cv2) is required for simulation.", file=sys.stderr)
             sys.exit(1)
-
         if not self.cameras:
             top = self.center[2] + self.half * 0.5
             self.ring_of_cameras(4, radius=self.half * 0.75, z=self.center[2] - self.half,
                                  target_world=np.array([self.center[0], self.center[1], top],
                                                        dtype=np.float32))
-
         if obj_start is None:
             obj_start = self.center + np.array([-300, -200, 100], np.float32)
         if obj_end is None:
             obj_end = self.center + np.array([300, 200, -100], np.float32)
         obj_start = np.asarray(obj_start, np.float32)
         obj_end = np.asarray(obj_end, np.float32)
-
         os.makedirs(out_dir, exist_ok=True)
         if write_images:
             os.makedirs(os.path.join(out_dir, "images"), exist_ok=True)
-
         metadata = []
         for cam in self.cameras:
             cam_idx = cam.camera_id
@@ -302,36 +292,30 @@ class Scene:
                 fourcc = cv2.VideoWriter_fourcc(*"mp4v")
                 writer = cv2.VideoWriter(os.path.join(out_dir, video_file),
                                          fourcc, fps, (cam.width, cam.height))
-
             for f_idx in range(n_frames):
                 t = f_idx / max(1, n_frames - 1)
                 obj_pos = obj_start * (1.0 - t) + obj_end * t
                 img = cam.render_dot(obj_pos, add_noise=True)
-
                 if writer is not None:
                     writer.write(img)
-
                 image_file = ""
                 if write_images:
                     image_file = f"images/cam{cam_idx}_{f_idx:05d}.png"
                     cv2.imwrite(os.path.join(out_dir, image_file), img)
-
                 entry = cam.to_dict(self.coords)
                 entry.update({
                     "camera_index": cam_idx,
                     "frame_index": f_idx,
-                    "timestamp": f_idx / fps,   # shared clock across cameras
+                    "timestamp": f_idx / fps,  # shared clock across cameras
                     "image_file": image_file,
                     "video_file": video_file if write_video else "",
                 })
                 metadata.append(entry)
-
             if writer is not None:
                 writer.release()
-                print(f"[Sim] Wrote {os.path.join(out_dir, video_file)}")
+            print(f"[Sim] Wrote {os.path.join(out_dir, video_file)}")
             if write_images:
                 print(f"[Sim] Wrote {n_frames} images for cam{cam_idx}")
-
         with open(os.path.join(out_dir, "metadata.json"), "w") as f:
             json.dump(metadata, f, indent=2)
         print(f"[Sim] Wrote {os.path.join(out_dir, 'metadata.json')}")
@@ -339,11 +323,59 @@ class Scene:
         return metadata
 
     # ----------------------------------------------------------------- #
-    #  Persistence
+    # Persistence (Scene + separate Cameras)
     # ----------------------------------------------------------------- #
+    def save_scene(self, path: str) -> None:
+        """Save only the scene metadata (center, size, coords). Cameras are saved separately."""
+        coords_info = {
+            "mode": getattr(self.coords, "mode", "mock"),
+            "origin": getattr(self.coords, "origin", None)
+        }
+        data = {
+            "center": self.center.tolist(),
+            "size": float(self.size),
+            "coords": coords_info
+        }
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(data, f, indent=2)
+        print(f"[Scene] Saved scene to {path}")
+
+    @classmethod
+    def load_scene(cls, path: str) -> "Scene":
+        """Load a scene from JSON (creates new Scene with reconstructed coords)."""
+        with open(path) as f:
+            data = json.load(f)
+        center = np.asarray(data["center"], dtype=np.float32)
+        size = float(data["size"])
+        coords_data = data.get("coords", {})
+        mode = coords_data.get("mode", "mock")
+        origin = coords_data.get("origin")
+        if mode == "gps" and origin is not None:
+            coords = CoordinateSystem(mode="gps", origin=origin)
+        else:
+            coords = CoordinateSystem(mode="mock")
+        return cls(center=center, size=size, coords=coords)
+
+    def save(self, scene_path: str = None, cameras_path: str = None) -> None:
+        """
+        Save the scene and/or cameras to separate JSON files.
+        - scene_path: path for scene metadata (center, size, coords). If None, skip.
+        - cameras_path: path for cameras list. If None, skip.
+        This keeps cameras in their own JSON (as requested).
+        You choose what to save by passing the paths you want.
+        """
+        if scene_path:
+            self.save_scene(scene_path)
+        if cameras_path:
+            self.save_cameras(cameras_path)
+
     def save_cameras(self, path: str) -> None:
+        """Save only the cameras (separate JSON, not embedded in scene)."""
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             json.dump([c.to_dict(self.coords) for c in self.cameras], f, indent=2)
+        print(f"[Scene] Saved {len(self.cameras)} cameras to {path}")
 
     @classmethod
     def load_cameras(cls, path: str, scene: "Scene") -> "Scene":
@@ -357,8 +389,20 @@ class Scene:
                 continue
             seen.add(key)
             scene.cameras.append(Camera.from_metadata(e, scene.coords))
+        print(f"[Scene] Loaded {len(scene.cameras)} cameras from {path}")
+        return scene
+
+    @classmethod
+    def load(cls, scene_path: str, cameras_path: str = None) -> "Scene":
+        """
+        Convenience loader: load scene, and optionally cameras from separate file.
+        """
+        scene = cls.load_scene(scene_path)
+        if cameras_path:
+            cls.load_cameras(cameras_path, scene)
         return scene
 
     def __repr__(self) -> str:
         return (f"Scene(center={self.center.tolist()}, size={self.size}, "
-                f"coords={self.coords.label()}, cameras={len(self.cameras)})")
+                f"coords={self.coords.label() if hasattr(self.coords, 'label') else self.coords}, "
+                f"cameras={len(self.cameras)})")

@@ -1,0 +1,44 @@
+[
+  {
+    "camera_id": 0,
+    "camera_position": [
+      47.882033694317606,
+      1.8732063309278102,
+      100.0
+    ],
+    "gps_camera_position": [
+      47.882033694317606,
+      1.8732063309278102,
+      100.0
+    ],
+    "azimuth": 0.0,
+    "elevation": 30.0,
+    "yaw": 0.0,
+    "pitch": 120.0,
+    "roll": 0.0,
+    "fov_degrees": 90.0,
+    "width": 640,
+    "height": 480
+  },
+  {
+    "camera_id": 1,
+    "camera_position": [
+      47.882033694317606,
+      1.9267936690721896,
+      100.0
+    ],
+    "gps_camera_position": [
+      47.882033694317606,
+      1.9267936690721896,
+      100.0
+    ],
+    "azimuth": 0.0,
+    "elevation": 30.0,
+    "yaw": 0.0,
+    "pitch": 120.0,
+    "roll": 0.0,
+    "fov_degrees": 90.0,
+    "width": 640,
+    "height": 480
+  }
+]

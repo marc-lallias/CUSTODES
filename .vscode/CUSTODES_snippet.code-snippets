@@ -47,5 +47,38 @@
             "    gscene.add_camera(raw, azimuth=0, elevation=30, camera_id=i)"
         ],
         "description": "Add inline cameras along the bottom edge of a gscene bounds box"
+    },
+    "Export inline visualization outputs": {
+        "scope": "python",
+        "prefix": "inline_export",
+        "body": [
+            "os.makedirs(\"html\", exist_ok=True)",
+            "if BACKEND == \"pyvista\":",
+            "    viz.save_image(\"pics/inline_all.png\")     # PNG screenshot",
+            "    viz.to_html(\"html/inline_all.html\")       # interactive 3D HTML (export_html)",
+            "    viz.show()     # PNG screenshot",
+            "else:",
+            "    viz.to_html(\"html/inline_all.html\")       # interactive web map (deck.to_html)"
+        ],
+        "description": "Export inline visualization results to HTML and PNG"
+    },
+    "Object start and end points": {
+        "scope": "python",
+        "prefix": "obj_start_end",
+        "body": [
+            "obj_start = gscene.center + np.array([${1:-300}, ${2:-200}, ${3:100}], np.float32)",
+            "obj_end = gscene.center + np.array([${4:300}, ${5:200}, ${6:-100}], np.float32)"
+        ],
+        "description": "Create obj_start and obj_end from gscene.center"
+    },
+    "Save scene and cameras": {
+        "scope": "python",
+        "prefix": "gscene_save",
+        "body": [
+            "gscene.save(\"my_scene.json\")                    # only scene",
+            "gscene.save(\"my_scene.json\", \"cameras.json\")    # both (separate files)",
+            "gscene.save_cameras(\"only_cameras.json\")        # only cameras"
+        ],
+        "description": "Save a gscene, camera file, or both"
     }
 }
