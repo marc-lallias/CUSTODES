@@ -7,6 +7,7 @@ The Camera class: one camera's pose (position + yaw/pitch/roll) and intrinsics
 
 from __future__ import annotations
 from dataclasses import dataclass
+import json
 import math
 import numpy as np
 
@@ -215,19 +216,34 @@ class Camera:
     # ----------------------------------------------------------------- #
 
     def to_dict(self, coords: CoordinateSystem) -> dict:
-        pos = (self.gps_position.tolist()
-               if (coords.is_gps and self.gps_position is not None)
-               else coords.from_world(self.position).tolist())
+        raw_pos = (self.gps_position.tolist()
+                   if (coords.is_gps and self.gps_position is not None)
+                   else coords.from_world(self.position).tolist())
         return {
             "camera_id": self.camera_id,
-            "gps_camera_position": pos,
+            "camera_position": raw_pos,
+            "gps_camera_position": raw_pos,
             "azimuth": self.azimuth,
             "elevation": self.elevation,
             "yaw": self.yaw,
             "pitch": self.pitch,
             "roll": self.roll,
             "fov_degrees": self.fov_degrees,
+            "width": self.width,
+            "height": self.height,
         }
+
+    def save_to_file(self, path: str, coords: CoordinateSystem) -> None:
+        """Save this camera to a JSON file as metadata-compatible dict."""
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(self.to_dict(coords), f, indent=2)
+
+    @classmethod
+    def load_from_file(cls, path: str, coords: CoordinateSystem) -> "Camera":
+        """Load one camera from a JSON file produced by save_to_file."""
+        with open(path, "r", encoding="utf-8") as f:
+            entry = json.load(f)
+        return cls.from_metadata(entry, coords)
 
     def __repr__(self) -> str:
         x, y, z = self.position

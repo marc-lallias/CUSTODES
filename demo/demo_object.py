@@ -58,5 +58,4 @@ viz.show()
 viz.reset()
 viz.plot_scene(voxels=vol, voxel_threshold=None, with_frustums=False)
 viz.show()
-
 print("\nALL PV OK")

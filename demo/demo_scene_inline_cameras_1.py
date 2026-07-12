@@ -33,20 +33,32 @@ for i, x in enumerate(np.linspace(lo[0], hi[0], n)):
 # 3. Plot: cube + camera + aim ray
 viz = Visualizer(gscene, off_screen=True)
 viz.plot_cube()
+
+camera_json_dir = os.path.join("./", "camera_json")
+os.makedirs(camera_json_dir, exist_ok=True)
+
 for c in gscene.cameras:
     viz.plot_camera(c)
     viz.plot_frustum(c, 4000)
-    viz.plot_aim_in_cube(c)    
+    viz.plot_aim_in_cube(c)
     u, v = 320, 240
     world_z = 3000
-    hit_point = c.pixel_to_altitude(u, v, world_z=5000)  
-    apex, corners = c.pixel_cone(u, v, length=500)# 150 meters above sea level      # red ray through the cube = where it aims
+    hit_point = c.pixel_to_altitude(u, v, world_z=5000)
+    apex, corners = c.pixel_cone(u, v, length=500)
     viz.plot_pixel_hit(c, u, v, world_z=world_z, radius=100)
     viz.plot_pixel_cone(c, u, v, length=10000)
+
+    camera_file = os.path.join(camera_json_dir, f"camera_{c.camera_id}.json")
+    c.save_to_file(camera_file, gscene.coords)
+    nc = Camera.load_from_file(camera_file, gscene.coords)
+
+    print(f"Saved camera {c.camera_id} -> {camera_file}")
+    print(c.to_dict(gscene.coords))
+    print(nc)
+
 viz.save("./pics/inline_all.png")
 # viz.show()                        # interactive window
 
 # TODO: faire poper juste avec aim ground relative dans un cube fictif
-
 obj_s = gscene.center + np.array([-300, -200, 100], np.float32)
 obj_e = gscene.center + np.array([300, 200, -100], np.float32)

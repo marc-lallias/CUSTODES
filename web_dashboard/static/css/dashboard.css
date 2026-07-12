@@ -1,0 +1,279 @@
+/* ============================================================================
+   Scene Inspector — control-panel styling.
+   Dark, instrument-like. The map is the hero; the sidebar stays quiet.
+   Each toggle's accent is its layer's colour, so the sidebar reads as a legend.
+   ========================================================================== */
+
+:root {
+  --bg: #0d1014;
+  --panel: #14181f;
+  --panel-2: #1b2029;
+  --border: #262d39;
+  --text: #e7ecf3;
+  --muted: #8b94a3;
+
+  /* Layer colours — must match py_deck_map.py / the deck.gl layers. */
+  --frustums: #ffaa3c;
+  --voxels:   #3cb4c8;
+  --rays:     #78dca0;
+  --cameras:  #f05050;
+
+  --ok: #37e0a6;
+
+  --sidebar-w: 300px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app {
+  display: flex;
+  height: 100vh;
+  width: 100%;
+}
+
+/* ------------------------------- Sidebar -------------------------------- */
+.sidebar {
+  width: var(--sidebar-w);
+  flex: 0 0 var(--sidebar-w);
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.sidebar__head {
+  padding: 22px 20px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  margin: 0;
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 600;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+.brand__sub {
+  margin: 2px 0 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--frustums);                 /* amber = connecting */
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.status.ok  .status-dot { background: var(--ok); }
+.status.off .status-dot { background: var(--cameras); animation: none; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.35; }
+}
+
+/* -------------------------------- Panels -------------------------------- */
+.panel {
+  padding: 16px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.panel__title {
+  margin: 0 0 8px;
+  padding: 0 6px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* ----------------------------- Toggle rows ------------------------------ */
+.toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.toggle:hover { background: var(--panel-2); }
+
+/* Real checkbox kept for accessibility, hidden visually. Placed first in the
+   DOM so the `:checked ~ ...` selectors below can reach the dot and switch. */
+.toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+}
+
+.toggle__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toggle__label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  transition: box-shadow 0.18s ease;
+}
+
+/* The switch */
+.switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: #2a313d;
+  transition: background 0.18s ease;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #aeb6c2;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+/* Checked state — tinted with the layer's own colour */
+.toggle input:checked ~ .switch { background: var(--accent); }
+.toggle input:checked ~ .switch::after {
+  transform: translateX(16px);
+  background: var(--bg);
+}
+.toggle input:checked ~ .toggle__meta .dot {
+  box-shadow: 0 0 12px -2px var(--accent);
+}
+
+/* Keyboard focus */
+.toggle input:focus-visible ~ .switch {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* Per-layer accent assignment */
+.layer-frustums { --accent: var(--frustums); }
+.layer-voxels   { --accent: var(--voxels); }
+.layer-rays     { --accent: var(--rays); }
+.layer-cameras  { --accent: var(--cameras); }
+
+/* Environment + compute toggles */
+.view-terrain   { --accent: #7bb661; }   /* mountain green */
+.view-geoserver { --accent: #9b8cff; }   /* imagery violet */
+.action-sphere  { --accent: #ff5ac8; }   /* matches the pushed sphere colour */
+
+.panel__note {
+  margin: 4px 0 0;
+  padding: 0 12px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* ----------------- Future video panel (placeholder styles) -------------- */
+.folder-field { padding: 4px 6px 10px; }
+.folder-field__label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.folder-field__input {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+}
+.camera-list { display: grid; gap: 10px; padding: 4px 6px; }
+.camera-list video { width: 100%; border-radius: 8px; background: #000; }
+
+/* -------------------------------- Footer -------------------------------- */
+.sidebar__foot {
+  margin-top: auto;
+  padding: 14px 20px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+/* --------------------------------- Map ---------------------------------- */
+.viewport {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+}
+
+/* deck.gl tooltip / maplibre controls sit above the canvas automatically. */
+
+/* ------------------------------ Responsive ------------------------------ */
+@media (max-width: 760px) {
+  .app { flex-direction: column; }
+  .sidebar {
+    width: 100%;
+    flex: 0 0 auto;
+    max-height: 45vh;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .viewport { flex: 1 1 auto; min-height: 320px; }
+}
+
+/* --------------------------- Reduced motion ----------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .switch, .switch::after, .dot, .toggle { transition: none; }
+  .status-dot { animation: none; }
+}

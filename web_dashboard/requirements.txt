@@ -1,0 +1,13 @@
+# Web framework + real-time transport
+Flask>=3.0,<4
+Flask-SocketIO>=5.3,<6
+simple-websocket>=1.0      # enables the WebSocket transport in threading mode
+
+# Used by your real PyDeckMap data-building code (see py_deck_map.py).
+# The demo path builds layer specs directly and does not import it, but your
+# integration almost certainly will.
+pydeck>=0.8
+
+# For the manual push test only (tests/manual_push_test.py). Installs the
+# Socket.IO *client*. Not needed to run the app itself.
+#   pip install "python-socketio[client]"

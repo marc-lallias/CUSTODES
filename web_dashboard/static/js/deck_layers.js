@@ -1,0 +1,125 @@
+/* ============================================================================
+   deck_layers.js
+   The single bridge between the server's framework-agnostic LayerSpec and a
+   concrete deck.gl layer. Keeping the mapping here is what lets the Python
+   side stay free of deck.gl's JS API: it sends { id, deck_type, data, props },
+   and this file knows how to instantiate each type and wire its accessors.
+
+   To support a new layer type, add it to both maps below (and a mesh, if it
+   needs one) — nothing else changes.
+   ========================================================================== */
+
+// deck.gl's standalone bundle exposes everything under the global `deck`.
+const LAYER_CONSTRUCTORS = {
+  PathLayer: deck.PathLayer,
+  ColumnLayer: deck.ColumnLayer,
+  LineLayer: deck.LineLayer,
+  ScatterplotLayer: deck.ScatterplotLayer,
+  GeoJsonLayer: deck.GeoJsonLayer,         // GeoServer WFS features (GeoJSON)
+  SimpleMeshLayer: deck.SimpleMeshLayer,   // real 3D sphere (mesh-layers)
+};
+
+// Per-type accessors that read fields from each data record. The field names
+// here are the contract with the Python side (path, position, from/to, ...).
+// Anything in spec.props is spread *after* these, so the server can override
+// an accessor with a constant (e.g. a single getColor for all frustum edges).
+const LAYER_ACCESSORS = {
+  PathLayer: {
+    getPath: (d) => d.path,
+    getColor: (d) => d.color || [255, 255, 255],
+  },
+  ColumnLayer: {
+    getPosition: (d) => d.position,
+    getElevation: (d) => d.elevation || 0,
+    getFillColor: (d) => d.color || [255, 255, 255],
+  },
+  LineLayer: {
+    getSourcePosition: (d) => d.from,
+    getTargetPosition: (d) => d.to,
+    getColor: (d) => d.color || [255, 255, 255],
+  },
+  ScatterplotLayer: {
+    getPosition: (d) => d.position,
+    getFillColor: (d) => d.color || [255, 255, 255],
+  },
+  SimpleMeshLayer: {
+    getPosition: (d) => d.position,
+    getColor: (d) => d.color || [255, 255, 255],
+    // Unit sphere scaled to d.radius metres on each axis.
+    getScale: (d) => [d.radius || 5, d.radius || 5, d.radius || 5],
+  },
+  GeoJsonLayer: {}, // data is a GeoJSON FeatureCollection; styling via props
+};
+
+/* ---- Unit sphere mesh (generated once) for SimpleMeshLayer -------------- */
+function makeUnitSphere(segments = 18) {
+  const positions = [];
+  const normals = [];
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const theta = (i / segments) * Math.PI;        // 0..PI
+    for (let j = 0; j <= segments; j++) {
+      const phi = (j / segments) * 2 * Math.PI;     // 0..2PI
+      const x = Math.sin(theta) * Math.cos(phi);
+      const y = Math.sin(theta) * Math.sin(phi);
+      const z = Math.cos(theta);
+      positions.push(x, y, z);
+      normals.push(x, y, z); // unit sphere: normal == position
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    for (let j = 0; j < segments; j++) {
+      const a = i * (segments + 1) + j;
+      const b = a + segments + 1;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  return {
+    attributes: {
+      POSITION: { value: new Float32Array(positions), size: 3 },
+      NORMAL: { value: new Float32Array(normals), size: 3 },
+    },
+    indices: { value: new Uint16Array(indices), size: 1 },
+  };
+}
+const SPHERE_MESH = makeUnitSphere();
+
+/** Build a single deck.gl layer from a server spec, or null if unknown. */
+function buildDeckLayer(spec) {
+  // Robustness: if the mesh-layers module isn't in the loaded bundle, draw the
+  // sphere as a shaded point instead so the demo still works.
+  if (spec.deck_type === "SimpleMeshLayer" && !deck.SimpleMeshLayer) {
+    console.warn("SimpleMeshLayer unavailable; falling back to ScatterplotLayer");
+    return new deck.ScatterplotLayer({
+      id: spec.id,
+      data: spec.data,
+      getPosition: (d) => d.position,
+      getFillColor: (d) => d.color || [255, 255, 255],
+      radiusUnits: "meters",
+      getRadius: (d) => d.radius || 5,
+      radiusMinPixels: 3,
+    });
+  }
+
+  const Ctor = LAYER_CONSTRUCTORS[spec.deck_type];
+  if (!Ctor) {
+    console.warn("Unknown deck layer type:", spec.deck_type);
+    return null;
+  }
+
+  // SimpleMeshLayer needs the mesh injected (it isn't part of the data).
+  const extra = spec.deck_type === "SimpleMeshLayer" ? { mesh: SPHERE_MESH } : {};
+
+  return new Ctor({
+    id: spec.id,
+    data: spec.data,
+    ...LAYER_ACCESSORS[spec.deck_type], // per-record accessors
+    ...extra,                           // mesh, etc.
+    ...spec.props,                      // server props (may override above)
+  });
+}
+
+/** Build all layers from a list of specs, dropping any that failed. */
+function buildDeckLayers(specs) {
+  return (specs || []).map(buildDeckLayer).filter(Boolean);
+}

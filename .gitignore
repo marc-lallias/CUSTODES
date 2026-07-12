@@ -3,3 +3,5 @@ venv
 *pics*
 *cache*
 notebook/*.png
+camera_json
+*.venv*

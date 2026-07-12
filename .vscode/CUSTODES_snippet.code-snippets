@@ -32,5 +32,20 @@
             "obj_e = scene.center + np.array([${4:2000}, ${5:200}, ${6:-100}], np.float32)"
         ],
         "description": "Create obj_s and obj_e from scene.center with numpy"
+    },
+    "gscene camera inline": {
+        "scope": "python",
+        "prefix": "gscene_camera_inline",
+        "body": [
+            "lo, hi = gscene.bounds          # cube corners in world metres",
+            "",
+            "n = ${1:2}   # however many you want",
+            "",
+            "for i, x in enumerate(np.linspace(lo[0], hi[0], n)):",
+            "    pos_world = np.array([x, lo[1], 0.0], dtype=float)",
+            "    raw = gscene.coords.from_world(pos_world)",
+            "    gscene.add_camera(raw, azimuth=0, elevation=30, camera_id=i)"
+        ],
+        "description": "Add inline cameras along the bottom edge of a gscene bounds box"
     }
 }
