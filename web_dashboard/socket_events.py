@@ -17,6 +17,7 @@ from flask_socketio import SocketIO, emit
 from dashboard import Dashboard
 from models import LAYER_NAMES
 from realtime import SpherePusher
+from scene_json_source import JsonSceneSource
 
 
 def register_socket_events(
@@ -57,6 +58,27 @@ def register_socket_events(
     def handle_stop_sphere() -> None:
         sphere.stop()
         emit("sphere_state", {"running": False}, broadcast=True)
+
+    # --- JSON scene / cameras import from UI -----------------------------
+    @socketio.on("load_json_scene")
+    def handle_load_json(data: dict) -> None:
+        scene_dict = (data or {}).get("scene")
+        cameras_list = (data or {}).get("cameras")
+        if not cameras_list:
+            emit("import_error", {"error": "No cameras data provided"})
+            return
+        # cameras_list may be single dict or list; normalize to list
+        if isinstance(cameras_list, dict):
+            cameras_list = [cameras_list]
+        try:
+            new_scene = JsonSceneSource(scene_dict, cameras_list)
+            dashboard.set_scene(new_scene)
+            sphere.set_scene(new_scene)
+            snap = dashboard.snapshot()
+            snap["sphere_running"] = sphere.running
+            emit("scene_reloaded", snap, broadcast=True)
+        except Exception as exc:  # noqa: BLE001
+            emit("import_error", {"error": str(exc)})
 
     # --- Future: video previews ------------------------------------------
     # When you add per-camera video, this is where the "change folder" control

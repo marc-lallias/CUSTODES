@@ -181,20 +181,82 @@ function initControls() {
       }
     });
   });
+
+  // --- JSON import controls (scene.json + cameras.json or per-cam) ---
+  initImportControls();
 }
 
-// Reflect authoritative server state in the layer checkboxes.
-function syncToggles(state) {
-  if (!state) return;
-  Object.entries(state).forEach(([name, visible]) => {
-    const checkbox = document.querySelector(`[data-layer="${name}"]`);
-    if (checkbox) checkbox.checked = !!visible;
+/* --------------------------- Import UI ------------------------------ */
+function initImportControls() {
+  const sceneInput = document.getElementById("scene-json");
+  const camsInput = document.getElementById("cameras-json");
+  const loadBtn = document.getElementById("load-json-btn");
+  const statusEl = document.getElementById("import-status");
+
+  if (!sceneInput || !camsInput || !loadBtn) return;
+
+  async function readFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          resolve(JSON.parse(reader.result));
+        } catch (e) {
+          reject(new Error(`Invalid JSON in ${file.name}: ${e.message}`));
+        }
+      };
+      reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+      reader.readAsText(file);
+    });
+  }
+
+  loadBtn.addEventListener("click", async () => {
+    statusEl.textContent = "Reading files…";
+    statusEl.style.color = "var(--muted)";
+
+    try {
+      let sceneData = null;
+      if (sceneInput.files.length > 0) {
+        sceneData = await readFile(sceneInput.files[0]);
+      }
+
+      let camerasData = [];
+      for (const file of camsInput.files) {
+        const j = await readFile(file);
+        if (Array.isArray(j)) {
+          camerasData.push(...j);
+        } else if (j && typeof j === "object") {
+          camerasData.push(j);
+        }
+      }
+
+      if (camerasData.length === 0) {
+        throw new Error("Please select at least one cameras JSON file (array or single object)");
+      }
+
+      statusEl.textContent = `Sending ${camerasData.length} camera(s)…`;
+      socket.emit("load_json_scene", { scene: sceneData, cameras: camerasData });
+
+      // clear inputs after send
+      sceneInput.value = "";
+      camsInput.value = "";
+    } catch (err) {
+      statusEl.textContent = "Error: " + err.message;
+      statusEl.style.color = "#f66";
+      setTimeout(() => { statusEl.textContent = ""; statusEl.style.color = "var(--muted)"; }, 4000);
+    }
   });
-}
 
-function syncSphereToggle(running) {
-  const checkbox = document.querySelector('[data-action="sphere"]');
-  if (checkbox) checkbox.checked = !!running;
+  [sceneInput, camsInput].forEach((inp) => {
+    inp.addEventListener("change", () => {
+      const nScene = sceneInput.files.length;
+      const nCams = camsInput.files.length;
+      if (nScene || nCams) {
+        statusEl.textContent = `Selected: ${nScene ? "scene + " : ""}${nCams} camera file(s)`;
+        statusEl.style.color = "var(--muted)";
+      }
+    });
+  });
 }
 
 /* ----------------------------- Status pill ------------------------------ */
@@ -230,6 +292,45 @@ function initSocket() {
     syncToggles(msg.state);
   });
 
+  // --- scene_reloaded (from JSON import) — auto-center the map ----------
+socket.on("scene_reloaded", (snap) => {
+    appConfig = snap.config || {};
+    setBaseLayers(snap.layers);
+    syncToggles(snap.state);
+    syncSphereToggle(snap.sphere_running);
+
+    // AUTO-CENTER with delay so map is ready
+    if (map && snap.center) {
+      setTimeout(() => {
+        map.flyTo({
+          center: [snap.center.longitude, snap.center.latitude],
+          zoom: 15.5,
+          pitch: 55,
+          bearing: 20,
+          duration: 1800
+        });
+      }, 300);
+    }
+
+    const st = document.getElementById("import-status");
+    if (st) {
+      st.textContent = "Scene loaded ✓  (centered)";
+      st.style.color = "var(--ok)";
+      setTimeout(() => { st.textContent = ""; st.style.color = "var(--muted)"; }, 2500);
+    }
+  });
+
+  socket.on("import_error", (msg) => {
+    const st = document.getElementById("import-status");
+    if (st) {
+      st.textContent = "Import failed: " + (msg.error || "unknown");
+      st.style.color = "#f66";
+      setTimeout(() => { st.textContent = ""; st.style.color = "var(--muted)"; }, 4000);
+    } else {
+      console.error("Import error", msg);
+    }
+  });
+
   // --- server -> client push -------------------------------------------
   // A computed layer arrived from Python; upsert it and redraw.
   socket.on("dynamic_layer", (spec) => {
@@ -247,22 +348,6 @@ function initSocket() {
 
 /* ===========================================================================
    FUTURE: per-camera video preview.
-   The data is already delivered (snapshot.cameras: [{id, name, position}]).
-   A first implementation needs no backend change beyond serving the files:
-
-     function renderCameraPreviews(cameras) {
-       const list = document.getElementById("camera-list");
-       list.innerHTML = "";
-       const folder = document.getElementById("video-folder").value || "";
-       cameras.forEach((cam) => {
-         const v = document.createElement("video");
-         v.src = `/videos/${folder}/${cam.id}.mp4`; // see app.py /videos route
-         v.controls = true;
-         v.muted = true;
-         list.appendChild(v);
-       });
-       document.getElementById("camera-previews").hidden = false;
-     }
    =========================================================================== */
 
 /* -------------------------------- Boot ---------------------------------- */

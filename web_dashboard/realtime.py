@@ -20,15 +20,20 @@ from __future__ import annotations
 import math
 
 from models import LayerSpec
+from scene_source import SceneSource
 
 
 class SpherePusher:
-    def __init__(self, socketio, scene, layer_id: str = "probe_sphere", hz: float = 10.0):
+    def __init__(self, socketio, scene: SceneSource, layer_id: str = "probe_sphere", hz: float = 10.0):
         self.socketio = socketio
         self.scene = scene
         self.layer_id = layer_id
         self.interval = 1.0 / max(hz, 0.5)
         self._running = False
+
+    def set_scene(self, scene: SceneSource) -> None:
+        """Update the scene reference (e.g. after JSON import)."""
+        self.scene = scene
 
     @property
     def running(self) -> bool:

@@ -89,6 +89,24 @@
         <p class="panel__note">server → client push, ~10 Hz</p>
       </section>
 
+      <!-- NEW: Import panel for scene.json + cameras.json (or individual cam files) -->
+      <section class="panel">
+        <h2 class="panel__title">Import Data</h2>
+        <div style="display: grid; gap: 8px; padding: 0 6px 4px;">
+          <div>
+            <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:3px;">scene.json (optional)</label>
+            <input type="file" id="scene-json" accept=".json" style="width:100%; font-size:12px; color:var(--text);" />
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:3px;">cameras.json or individual camera_*.json (required, multi ok)</label>
+            <input type="file" id="cameras-json" accept=".json" multiple style="width:100%; font-size:12px; color:var(--text);" />
+          </div>
+          <button id="load-json-btn" style="margin-top:6px; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); font-family:'JetBrains Mono',monospace; font-size:12px; cursor:pointer;">Load into scene</button>
+          <div id="import-status" style="min-height:14px; font-size:10.5px; font-family:'JetBrains Mono',monospace; color:var(--muted);"></div>
+        </div>
+        <p class="panel__note">Replaces current scene. Frustums point to scene centre. Supports gps coords.</p>
+      </section>
+
       <!-- ===================================================================
            FUTURE: per-camera video preview.
            Intentionally a placeholder. The camera list already arrives in the

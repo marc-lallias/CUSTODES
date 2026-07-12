@@ -39,6 +39,7 @@
     "roll": 0.0,
     "fov_degrees": 90.0,
     "width": 640,
-    "height": 480
+    "height": 480,
+    "distance": 7000
   }
 ]

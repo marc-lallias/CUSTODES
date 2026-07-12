@@ -22,6 +22,7 @@ from dashboard import Dashboard
 from py_deck_map import PyDeckMap
 from realtime import SpherePusher
 from scene_source import DemoSceneSource
+from scene_json_source import JsonSceneSource
 from socket_events import register_socket_events
 
 
@@ -71,15 +72,33 @@ def create_app() -> tuple[Flask, SocketIO]:
             return jsonify(error="unknown action; use start|stop"), 400
         return jsonify(running=sphere.running)
 
-    # --- Future: serve video clips ---------------------------------------
-    # Uncomment to stream files from the mounted VIDEO_FOLDER. Keep the
-    # send_from_directory call so paths can't escape the folder.
-    #
-    # from flask import send_from_directory
-    #
-    # @app.route("/videos/<path:filename>")
-    # def videos(filename):
-    #     return send_from_directory(app.config["VIDEO_FOLDER"], filename)
+    # --- AUTO-LOAD from default_load/ folder on startup -----------------
+    import os
+    import json
+    default_folder = "default_load"
+    if os.path.exists(default_folder):
+        scene_path = os.path.join(default_folder, "scene.json")
+        cam_files = [f for f in os.listdir(default_folder) if f.endswith(".json") and f != "scene.json"]
+
+        scene_d = None
+        if os.path.exists(scene_path):
+            with open(scene_path) as f:
+                scene_d = json.load(f)
+
+        cameras_list = []
+        for f in cam_files:
+            with open(os.path.join(default_folder, f)) as ff:
+                data = json.load(ff)
+                if isinstance(data, list):
+                    cameras_list.extend(data)
+                elif data:
+                    cameras_list.append(data)
+
+        if cameras_list:
+            print(f"✅ Auto-loading scene + {len(cameras_list)} cameras from {default_folder}/")
+            new_scene = JsonSceneSource(scene_d, cameras_list)
+            dashboard.set_scene(new_scene)
+            sphere.set_scene(new_scene)
 
     return app, socketio
 

@@ -92,9 +92,7 @@ viz.build_scene(with_frustums=True, frustum_distance=4000,
 # Per-camera detail shared by both backends + round-trip camera JSON.
 camera_json_dir = "camera_json"
 os.makedirs(camera_json_dir, exist_ok=True)
-for c in gscene.cameras:
-    viz.add_aim(c)
-    viz.add_pixel_ray(c, 320, 240)
 
 
-gscene.save("scene_inline/scene.json", "scene_inline/cameras.json")    # both (separate files)
+
+gscene.save("scene_inline/scene.json", "scene_inline/cameras.json")   (cameras embedded)

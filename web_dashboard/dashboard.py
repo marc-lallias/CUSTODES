@@ -13,6 +13,7 @@ from typing import Any
 
 from models import LayerState
 from py_deck_map import PyDeckMap
+from scene_source import SceneSource
 
 
 class Dashboard:
@@ -28,6 +29,10 @@ class Dashboard:
         # terrain DEM, ...). Kept here so app.py owns config and Dashboard stays
         # the single source of the snapshot.
         self.client_config = client_config or {}
+
+    def set_scene(self, scene: SceneSource) -> None:
+        """Replace the underlying scene (used by JSON import)."""
+        self.map = PyDeckMap(scene)
 
     def toggle(self, name: str, visible: bool) -> list[dict[str, Any]]:
         """Flip one category and return the new set of visible layers."""
