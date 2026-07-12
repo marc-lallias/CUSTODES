@@ -62,30 +62,57 @@ class PyDeckMap:
             "rays": self._rays,
             "cameras": self._cameras,
         }
-        specs = [build() for name, build in builders.items() if state.is_visible(name)]
+        specs: list[LayerSpec] = []
+        for name, build in builders.items():
+            if state.is_visible(name):
+                res = build()
+                if isinstance(res, list):
+                    specs.extend(res)
+                elif res:
+                    specs.append(res)
         # Drop anything that turned out empty so the client isn't handed noise.
-        return [spec for spec in specs if spec.data]
+        return [spec for spec in specs if getattr(spec, "data", None)]
 
     # -- per-category rendering ------------------------------------------
     # Each method picks a deck.gl layer type and props. Accessors that read
     # per-record fields (getPath, getElevation, ...) are wired in
     # deck_layers.js; props here override or supplement them.
 
-    def _frustums(self) -> LayerSpec:
-        return LayerSpec(
-            id="frustums",
-            deck_type="PathLayer",
-            data=self.scene.frustums(),
-            props={
-                "getColor": FRUSTUM_COLOR,   # constant colour for all edges
-                "widthUnits": "pixels",
-                "getWidth": 2,
-                "widthMinPixels": 1.5,
-                "jointRounded": True,
-                "capRounded": True,
-                "opacity": 0.9,
-            },
-        )
+    def _frustums(self):
+        """Returns list of LayerSpecs: PathLayer (edges) + PolygonLayer (translucent filled far faces)."""
+        all_data = self.scene.frustums() or []
+        path_data = [d for d in all_data if "path" in d]
+        poly_data = [d for d in all_data if "polygon" in d]
+
+        layers = []
+        if path_data:
+            layers.append(LayerSpec(
+                id="frustums-edges",
+                deck_type="PathLayer",
+                data=path_data,
+                props={
+                    "widthUnits": "pixels",
+                    "getWidth": 2,
+                    "widthMinPixels": 1.5,
+                    "jointRounded": True,
+                    "capRounded": True,
+                    "opacity": 0.9,
+                },
+            ))
+        if poly_data:
+            layers.append(LayerSpec(
+                id="frustums-fill",
+                deck_type="PolygonLayer",
+                data=poly_data,
+                props={
+                    "stroked": False,
+                    "filled": True,
+                    "extruded": False,
+                    "opacity": 0.22,
+                    # getFillColor comes from d.color (rgba) via LAYER_ACCESSORS
+                },
+            ))
+        return layers
 
     def _voxels(self) -> LayerSpec:
         return LayerSpec(

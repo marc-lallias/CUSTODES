@@ -16,6 +16,7 @@ const LAYER_CONSTRUCTORS = {
   LineLayer: deck.LineLayer,
   ScatterplotLayer: deck.ScatterplotLayer,
   GeoJsonLayer: deck.GeoJsonLayer,         // GeoServer WFS features (GeoJSON)
+  PolygonLayer: deck.PolygonLayer,         // for filled frustum far faces (translucent)
   SimpleMeshLayer: deck.SimpleMeshLayer,   // real 3D sphere (mesh-layers)
 };
 
@@ -47,6 +48,11 @@ const LAYER_ACCESSORS = {
     getColor: (d) => d.color || [255, 255, 255],
     // Unit sphere scaled to d.radius metres on each axis.
     getScale: (d) => [d.radius || 5, d.radius || 5, d.radius || 5],
+  },
+  PolygonLayer: {
+    getPolygon: (d) => d.polygon,
+    getFillColor: (d) => d.color || [255, 255, 255],
+    // getLineColor / stroked can be set in props if needed
   },
   GeoJsonLayer: {}, // data is a GeoJSON FeatureCollection; styling via props
 };

@@ -182,11 +182,11 @@ function initControls() {
     });
   });
 
-  // --- JSON import controls (scene.json + cameras.json or per-cam) ---
+  // --- NEW: JSON import controls (scene.json + cameras.json or per-cam) ---
   initImportControls();
 }
 
-/* --------------------------- Import UI ------------------------------ */
+/* --------------------------- Import UI (new) ---------------------------- */
 function initImportControls() {
   const sceneInput = document.getElementById("scene-json");
   const camsInput = document.getElementById("cameras-json");
@@ -237,7 +237,7 @@ function initImportControls() {
       statusEl.textContent = `Sending ${camerasData.length} camera(s)…`;
       socket.emit("load_json_scene", { scene: sceneData, cameras: camerasData });
 
-      // clear inputs after send
+      // clear inputs after send (optional)
       sceneInput.value = "";
       camsInput.value = "";
     } catch (err) {
@@ -247,6 +247,7 @@ function initImportControls() {
     }
   });
 
+  // live feedback when files chosen
   [sceneInput, camsInput].forEach((inp) => {
     inp.addEventListener("change", () => {
       const nScene = sceneInput.files.length;
@@ -292,14 +293,14 @@ function initSocket() {
     syncToggles(msg.state);
   });
 
-  // --- scene_reloaded (from JSON import) — auto-center the map ----------
-socket.on("scene_reloaded", (snap) => {
+  // --- after JSON import: reload layers + auto-fly to new scene center ---
+  socket.on("scene_reloaded", (snap) => {
     appConfig = snap.config || {};
     setBaseLayers(snap.layers);
     syncToggles(snap.state);
     syncSphereToggle(snap.sphere_running);
 
-    // AUTO-CENTER with delay so map is ready
+    // Auto-center / fly to the loaded scene (user request)
     if (map && snap.center) {
       setTimeout(() => {
         map.flyTo({
@@ -307,9 +308,9 @@ socket.on("scene_reloaded", (snap) => {
           zoom: 15.5,
           pitch: 55,
           bearing: 20,
-          duration: 1800
+          duration: 1500
         });
-      }, 300);
+      }, 150);
     }
 
     const st = document.getElementById("import-status");
@@ -348,6 +349,22 @@ socket.on("scene_reloaded", (snap) => {
 
 /* ===========================================================================
    FUTURE: per-camera video preview.
+   The data is already delivered (snapshot.cameras: [{id, name, position}]).
+   A first implementation needs no backend change beyond serving the files:
+
+     function renderCameraPreviews(cameras) {
+       const list = document.getElementById("camera-list");
+       list.innerHTML = "";
+       const folder = document.getElementById("video-folder").value || "";
+       cameras.forEach((cam) => {
+         const v = document.createElement("video");
+         v.src = `/videos/${folder}/${cam.id}.mp4`; // see app.py /videos route
+         v.controls = true;
+         v.muted = true;
+         list.appendChild(v);
+       });
+       document.getElementById("camera-previews").hidden = false;
+     }
    =========================================================================== */
 
 /* -------------------------------- Boot ---------------------------------- */

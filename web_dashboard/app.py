@@ -72,7 +72,21 @@ def create_app() -> tuple[Flask, SocketIO]:
             return jsonify(error="unknown action; use start|stop"), 400
         return jsonify(running=sphere.running)
 
-    # --- AUTO-LOAD from default_load/ folder on startup -----------------
+    # --- Future: serve video clips ---------------------------------------
+    # Uncomment to stream files from the mounted VIDEO_FOLDER. Keep the
+    # send_from_directory call so paths can't escape the folder.
+    #
+    # from flask import send_from_directory
+    #
+    # @app.route("/videos/<path:filename>")
+    # def videos(filename):
+    #     return send_from_directory(app.config["VIDEO_FOLDER"], filename)
+
+    # --- AUTO-LOAD from default_load/ folder on startup (if present) -----
+    # Put scene.json + cameras.json (or camera_*.json) in ./default_load/
+    # The app will start with your real data loaded, frustums colored/oriented
+    # correctly, and map centered. You can still use the UI "Load into scene"
+    # to override later.
     import os
     import json
     default_folder = "default_load"
@@ -96,9 +110,12 @@ def create_app() -> tuple[Flask, SocketIO]:
 
         if cameras_list:
             print(f"✅ Auto-loading scene + {len(cameras_list)} cameras from {default_folder}/")
-            new_scene = JsonSceneSource(scene_d, cameras_list)
-            dashboard.set_scene(new_scene)
-            sphere.set_scene(new_scene)
+            try:
+                new_scene = JsonSceneSource(scene_d, cameras_list)
+                dashboard.set_scene(new_scene)
+                sphere.set_scene(new_scene)
+            except Exception as exc:
+                print("Auto-load failed:", exc)
 
     return app, socketio
 
