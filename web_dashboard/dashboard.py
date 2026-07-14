@@ -22,6 +22,7 @@ class Dashboard:
         pydeck_map: PyDeckMap,
         state: LayerState | None = None,
         client_config: dict[str, Any] | None = None,
+        map_options: dict[str, Any] | None = None,
     ):
         self.map = pydeck_map
         self.state = state or LayerState()
@@ -29,10 +30,14 @@ class Dashboard:
         # terrain DEM, ...). Kept here so app.py owns config and Dashboard stays
         # the single source of the snapshot.
         self.client_config = client_config or {}
+        # How to build a PyDeckMap for a *new* scene. Without this, set_scene
+        # would quietly construct a default map and drop every option the app
+        # configured at startup.
+        self.map_options = map_options or {}
 
     def set_scene(self, scene: SceneSource) -> None:
         """Replace the underlying scene (used by JSON import)."""
-        self.map = PyDeckMap(scene)
+        self.map = PyDeckMap(scene, **self.map_options)
 
     def toggle(self, name: str, visible: bool) -> list[dict[str, Any]]:
         """Flip one category and return the new set of visible layers."""
@@ -51,9 +56,11 @@ class Dashboard:
             "view": self.map.view_state(),
             "center": self.map.scene.center(),
             "config": self.client_config,
-            # Sent now so the UI can build a camera list immediately; the video
-            # panel will consume this without any backend change.
+            # The camera list drives the sidebar rows and the video previews.
             "cameras": self.cameras(),
+            # Resolution + palette of the overlap analysis, so the sidebar
+            # legend always describes what was actually computed.
+            "overlap": self.map.overlap_meta(),
         }
 
     def cameras(self) -> list[dict[str, Any]]:

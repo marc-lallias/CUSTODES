@@ -1,18 +1,27 @@
-"""JsonSceneSource — load real scene + cameras from the JSON files you provided.
+"""JsonSceneSource — load a real scene + cameras from your JSON files.
 
-One class per file (as requested). Drop-in replacement for DemoSceneSource.
-Frustums now use each camera's own azimuth + elevation for correct orientation
-(elevation=30° tilts upward, not parallel to ground or forced to scene center).
-Supports per-camera "distance" for frustum length (e.g. 7000m).
-Ground clipping: far plane corners never go below z=0.
-Per-camera distinct colors with linear hue distribution (very different for 3 cams,
-similar hues for 100 cams). Colors are passed in data so deck.gl PathLayer uses them.
-Voxels / rays left empty for imported data (you can extend later).
+Drop-in replacement for DemoSceneSource. Frustums use each camera's own azimuth
+and elevation for orientation (elevation=30° tilts upward, it does not lie flat
+or get forced to point at the scene centre), honour a per-camera ``distance``
+for frustum length (e.g. 7000 m), and each camera gets a distinct colour that
+its marker, its frustum and its sidebar row all share.
 
 Supports:
 - scene.json with center/size/coords (gps origin)
-- cameras.json as array OR multiple individual camera_*.json uploads
-  (each camera can have optional "distance", "azimuth", "elevation", "fov_degrees", etc.)
+- cameras.json as an array OR multiple individual camera_*.json uploads
+  (each camera may carry "distance", "azimuth", "elevation", "fov_degrees",
+  "width", "height")
+
+Geometry lives in one place
+---------------------------
+``_geometry()`` computes apex + far corners once. ``frustums()`` renders that as
+a wireframe (clamped to the ground so it doesn't sink under the surface) and
+``frustum_volumes()`` hands the *unclamped* solid to the overlap analysis. They
+cannot drift apart, and the overlap code gets the mathematically correct convex
+pyramid it needs — see the note on ground clipping in ``frustums()``.
+
+Voxels / rays stay empty for imported data; add generators here if your JSONs
+ever carry them.
 """
 
 from __future__ import annotations
@@ -20,7 +29,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from scene_source import SceneSource
+from scene_source import SceneSource, camera_color
 
 Vec3 = tuple[float, float, float]
 
@@ -28,41 +37,49 @@ Vec3 = tuple[float, float, float]
 class JsonSceneSource(SceneSource):
     """SceneSource built from your scene.json + cameras.json (or per-camera files)."""
 
+    DEFAULT_DISTANCE_M = 5000.0
+
     def __init__(self, scene_dict: dict | None, cameras_list: list[dict]):
         self.scene_dict = scene_dict or {}
         self.cameras_list = cameras_list or []
 
-        # origin: [lat, lon, alt] from coords or derived from cameras
-        if self.scene_dict.get("coords", {}).get("origin"):
-            self.origin = self.scene_dict["coords"]["origin"]  # [lat, lon, alt]
+        # origin: [lat, lon, alt] from coords, or derived from the cameras.
+        coords = self.scene_dict.get("coords") or {}
+        origin = coords.get("origin") if isinstance(coords, dict) else None
+        if origin:
+            self.origin = list(origin)  # [lat, lon, alt]
         elif self.cameras_list:
-            # derive rough centre from first camera
-            p = self.cameras_list[0].get("gps_camera_position") or self.cameras_list[0].get("camera_position", [47.9, 1.9, 100])
+            first = self.cameras_list[0]
+            p = first.get("gps_camera_position") or first.get("camera_position") or [47.9, 1.9, 100]
             self.origin = [p[0], p[1], p[2]]
         else:
             self.origin = [47.9, 1.9, 100.0]
 
-        # pre-compute camera gps records for convenience (keep full raw for pose/distance/fov)
+        # Per-camera records; keep the raw dict for pose/distance/fov.
         self._cam_records: list[dict[str, Any]] = []
         for c in self.cameras_list:
             pos = c.get("gps_camera_position") or c.get("camera_position")
             if not pos or len(pos) != 3:
                 continue
             lat, lon, alt = pos  # json order = lat, lon, alt
-            self._cam_records.append({
-                "id": str(c.get("camera_id", len(self._cam_records))),
-                "name": f"Camera {c.get('camera_id', '?')}",
-                "lat": lat,
-                "lon": lon,
-                "alt": alt,
-                "raw": c,  # keep original for azimuth/elevation/distance/fov etc.
-            })
+            self._cam_records.append(
+                {
+                    "id": str(c.get("camera_id", len(self._cam_records))),
+                    "name": f"Camera {c.get('camera_id', '?')}",
+                    "lat": lat,
+                    "lon": lon,
+                    "alt": alt,
+                    "raw": c,
+                }
+            )
 
-    # --- vector helpers (static so file has only one public class) -------
-    @staticmethod
-    def _sub(a: Vec3, b: Vec3) -> Vec3:
-        return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+        n = len(self._cam_records)
+        for idx, cam in enumerate(self._cam_records):
+            cam["color"] = camera_color(idx, n)
 
+        self._geom_cache: list[dict[str, Any]] | None = None
+
+    # --- vector helpers ---------------------------------------------------
     @staticmethod
     def _add(a: Vec3, b: Vec3) -> Vec3:
         return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
@@ -84,20 +101,7 @@ class JsonSceneSource(SceneSource):
         length = math.sqrt(a[0] ** 2 + a[1] ** 2 + a[2] ** 2) or 1.0
         return (a[0] / length, a[1] / length, a[2] / length)
 
-    @staticmethod
-    def _get_camera_color(idx: int, n: int) -> list[int]:
-        """Linear hue distribution: very different colors when n small (e.g. 3 cams),
-        gradually similar when n large (e.g. 100 cams)."""
-        if n <= 0:
-            return [255, 100, 100]
-        hue = (idx % n) / float(n)
-        # Nice cycling colors using phase-shifted sine
-        r = int(255 * (0.5 + 0.5 * math.sin(2 * math.pi * hue)))
-        g = int(255 * (0.5 + 0.5 * math.sin(2 * math.pi * hue + 2 * math.pi / 3)))
-        b = int(255 * (0.5 + 0.5 * math.sin(2 * math.pi * hue + 4 * math.pi / 3)))
-        return [max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))]
-
-    # --- coord conversions (local metres east/north/up <-> gps) ----------
+    # --- coord conversions (local metres east/north/up <-> gps) ------------
     def _local_to_gps(self, east_m: float, north_m: float, up_m: float = 0.0) -> list[float]:
         lat0, lon0, alt0 = self.origin
         dlat = north_m / 111_320.0
@@ -110,117 +114,152 @@ class JsonSceneSource(SceneSource):
         de = (lon - lon0) * (111_320.0 * math.cos(math.radians(lat0)))
         return (de, dn, alt - alt0)
 
-    # --- SceneSource interface -------------------------------------------
+    # --- SceneSource interface --------------------------------------------
     def center(self) -> dict[str, float]:
         if self.scene_dict.get("center"):
-            cx, cy, _ = self.scene_dict["center"]  # local x,y (east?, north?)
-            return {
-                "longitude": self._local_to_gps(cx, cy, 0)[0],
-                "latitude": self._local_to_gps(cx, cy, 0)[1],
-            }
+            cx, cy, _ = self.scene_dict["center"]  # local x, y
+            lng, lat, _ = self._local_to_gps(cx, cy, 0)
+            return {"longitude": lng, "latitude": lat}
         if self._cam_records:
-            # avg of cameras
             n = len(self._cam_records)
-            avg_lat = sum(c["lat"] for c in self._cam_records) / n
-            avg_lon = sum(c["lon"] for c in self._cam_records) / n
-            return {"longitude": avg_lon, "latitude": avg_lat}
+            return {
+                "longitude": sum(c["lon"] for c in self._cam_records) / n,
+                "latitude": sum(c["lat"] for c in self._cam_records) / n,
+            }
         return {"longitude": self.origin[1], "latitude": self.origin[0]}
 
     def cameras(self) -> list[dict[str, Any]]:
         return [
-            {"id": c["id"], "name": c["name"], "position": [c["lon"], c["lat"], c["alt"]]}
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "position": [c["lon"], c["lat"], c["alt"]],
+                "color": c["color"],
+            }
             for c in self._cam_records
         ]
 
-    def frustums(self) -> list[dict[str, Any]]:
-        """Per-camera oriented frustums (using azimuth/elevation from JSON),
-        per-camera distance (or 5000m default), ground clip (z>=0), and unique colors."""
-        if not self._cam_records:
-            return []
-        paths: list[dict[str, Any]] = []
-        n = len(self._cam_records)
+    # --- frustum geometry (computed once, used by two renderers) ----------
+    def _geometry(self) -> list[dict[str, Any]]:
+        """Apex + the four far-plane corners per camera, in world coords.
 
-        for idx, cam in enumerate(self._cam_records):
+        Corners come out in cyclic order around the far rectangle, and are NOT
+        ground-clipped — ``frustum_volumes`` needs the true convex pyramid.
+        """
+        if self._geom_cache is not None:
+            return self._geom_cache
+
+        out: list[dict[str, Any]] = []
+        for cam in self._cam_records:
             raw = cam.get("raw", {})
-            distance = float(raw.get("distance", 5000.0))  # per-camera or default 5km
-            # Orientation from camera pose (azimuth heading, elevation tilt)
+            distance = float(raw.get("distance", self.DEFAULT_DISTANCE_M))
+
+            # Orientation from the camera pose (azimuth heading, elevation tilt).
             az = math.radians(float(raw.get("azimuth", 0.0)))
             el = math.radians(float(raw.get("elevation", 0.0)))
             # forward in local ENU (X=east, Y=north, Z=up)
-            fx = math.cos(el) * math.sin(az)
-            fy = math.cos(el) * math.cos(az)
-            fz = math.sin(el)
-            forward = self._norm((fx, fy, fz))
-            right = self._norm(self._cross(forward, (0.0, 0.0, 1.0)))
+            forward = self._norm(
+                (math.cos(el) * math.sin(az), math.cos(el) * math.cos(az), math.sin(el))
+            )
+            # A camera looking straight up or down has no unique "right"; fall
+            # back to the azimuth so the frustum keeps a sane roll instead of
+            # collapsing on a zero-length cross product.
+            if abs(forward[2]) > 0.999_999:
+                right = (math.cos(az), -math.sin(az), 0.0)
+            else:
+                right = self._norm(self._cross(forward, (0.0, 0.0, 1.0)))
             cam_up = self._norm(self._cross(right, forward))
 
             apex_local = self._gps_to_local(cam["lat"], cam["lon"], cam["alt"])
-            far_center_local = self._add(apex_local, self._scale(forward, distance))
+            far_center = self._add(apex_local, self._scale(forward, distance))
 
-            # FOV and aspect from camera JSON (fallback sensible defaults)
             fov = float(raw.get("fov_degrees", 90.0))
             w = float(raw.get("width", 640))
             h = float(raw.get("height", 480))
             aspect = w / max(h, 1.0)
-            half_fov = math.radians(fov / 2.0)
-            half_w = distance * math.tan(half_fov)
+            half_w = distance * math.tan(math.radians(min(fov, 179.0) / 2.0))
             half_h = half_w / aspect
 
             corners_local = [
-                self._add(far_center_local, self._add(self._scale(right, half_w), self._scale(cam_up, half_h))),
-                self._add(far_center_local, self._add(self._scale(right, half_w), self._scale(cam_up, -half_h))),
-                self._add(far_center_local, self._add(self._scale(right, -half_w), self._scale(cam_up, -half_h))),
-                self._add(far_center_local, self._add(self._scale(right, -half_w), self._scale(cam_up, half_h))),
+                self._add(far_center, self._add(self._scale(right, half_w), self._scale(cam_up, half_h))),
+                self._add(far_center, self._add(self._scale(right, half_w), self._scale(cam_up, -half_h))),
+                self._add(far_center, self._add(self._scale(right, -half_w), self._scale(cam_up, -half_h))),
+                self._add(far_center, self._add(self._scale(right, -half_w), self._scale(cam_up, half_h))),
             ]
 
-            # Clip far corners to ground (z >= 0) so frustum never goes under surface
-            def _clip(p: Vec3) -> Vec3:
-                return (p[0], p[1], max(p[2], 0.0))
+            out.append(
+                {
+                    "camera_id": cam["id"],
+                    "color": cam["color"],
+                    "apex_local": apex_local,
+                    "corners_local": corners_local,
+                    "apex": self._local_to_gps(*apex_local),
+                    "corners": [self._local_to_gps(*c) for c in corners_local],
+                }
+            )
 
-            apex_w = self._local_to_gps(*apex_local)
-            corners_w = [self._local_to_gps(*_clip(c)) for c in corners_local]
+        self._geom_cache = out
+        return out
 
-            cam_color_rgb = self._get_camera_color(idx, n)
-            cam_id = cam["id"]
+    def frustums(self) -> list[dict[str, Any]]:
+        """Per-camera wireframe edges + translucent faces, ground-clamped.
 
-            # Wireframe edges (keep for clarity)
-            edge_color = cam_color_rgb + [200]  # almost opaque edges
+        Note: clamping a corner to z >= 0 bends the far face out of plane, so
+        the drawn shape is an approximation once a frustum dips below ground.
+        That only affects what you see — the overlap layer works from the
+        unclamped solid and cuts it against the ground properly.
+        """
+        geoms = self._geometry()
+        if not geoms:
+            return []
+
+        records: list[dict[str, Any]] = []
+        for geom in geoms:
+            cam_id = geom["camera_id"]
+            rgb = geom["color"]
+
+            apex_w = geom["apex"]
+            corners_w = [
+                self._local_to_gps(c[0], c[1], max(c[2], 0.0)) for c in geom["corners_local"]
+            ]
+
+            edge_color = rgb + [200]
             for cw in corners_w:
-                paths.append({"camera_id": cam_id, "path": [apex_w, cw], "color": edge_color})
-            paths.append({"camera_id": cam_id, "path": corners_w + [corners_w[0]], "color": edge_color})
+                records.append({"camera_id": cam_id, "path": [apex_w, cw], "color": edge_color})
+            records.append(
+                {"camera_id": cam_id, "path": corners_w + [corners_w[0]], "color": edge_color}
+            )
 
-            # Fill the ENTIRE frustum (4 side triangles + far face) with translucent color
-            # Low alpha so overlaps blend naturally and you can still see the scene inside
-            fill_color = cam_color_rgb + [45]   # ~0.18 opacity - nice translucent
+            # Translucent hull: 4 side triangles + the far face. Low alpha so
+            # overlaps blend and the scene stays readable through them.
+            fill_color = rgb + [45]
+            for i in range(4):
+                records.append(
+                    {
+                        "camera_id": cam_id,
+                        "polygon": [apex_w, corners_w[i], corners_w[(i + 1) % 4]],
+                        "color": fill_color,
+                    }
+                )
+            records.append({"camera_id": cam_id, "polygon": corners_w, "color": fill_color})
 
-            # 4 triangular side faces
-            side_faces = [
-                [apex_w, corners_w[0], corners_w[1]],
-                [apex_w, corners_w[1], corners_w[2]],
-                [apex_w, corners_w[2], corners_w[3]],
-                [apex_w, corners_w[3], corners_w[0]],
-            ]
-            for tri in side_faces:
-                paths.append({
-                    "camera_id": cam_id,
-                    "polygon": tri,
-                    "color": fill_color
-                })
+        return records
 
-            # Far rectangular face
-            paths.append({
-                "camera_id": cam_id,
-                "polygon": corners_w,
-                "color": fill_color
-            })
-
-        return paths
+    def frustum_volumes(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "camera_id": g["camera_id"],
+                "apex": g["apex"],
+                "corners": g["corners"],
+                "color": g["color"],
+            }
+            for g in self._geometry()
+        ]
 
     def voxels(self) -> list[dict[str, Any]]:
-        # For imported real data we leave voxels empty (no voxel data in your JSONs).
-        # You can add a voxel generator here later if needed.
+        # No voxel data in the imported JSONs; add a generator here if that
+        # changes. The overlap layer is the interesting volumetric view now.
         return []
 
     def rays(self) -> list[dict[str, Any]]:
-        # Same — empty for now. Rays can be added if you have ray data in future JSONs.
         return []

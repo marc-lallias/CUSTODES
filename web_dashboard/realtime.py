@@ -54,11 +54,16 @@ class SpherePusher:
         self.socketio.emit("remove_dynamic_layer", {"id": self.layer_id})
 
     def _loop(self) -> None:
-        center = self.scene.center()
-        lat0, lng0 = center["latitude"], center["longitude"]
         t = 0.0
 
         while self._running:
+            # Re-read every frame rather than once before the loop: set_scene()
+            # can swap the scene underneath a running pusher, and a cached
+            # centre would leave the sphere orbiting wherever the *previous*
+            # scene used to be.
+            center = self.scene.center()
+            lat0, lng0 = center["latitude"], center["longitude"]
+
             # ============================================================
             # YOUR COMPUTATION GOES HERE.
             # Anything you can compute in Python — typically via scene.py —

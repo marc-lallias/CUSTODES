@@ -14,10 +14,10 @@ stay easy to reason about.
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-# The four toggleable categories. Add a new one here (e.g. "trajectories")
-# and it automatically flows through LayerState, the socket handlers, and
-# the sidebar wiring as long as you also add a matching toggle in the HTML.
-LAYER_NAMES = ("frustums", "voxels", "rays", "cameras")
+# The toggleable categories. Add a new one here (e.g. "trajectories") and it
+# automatically flows through LayerState, the socket handlers, and the sidebar
+# wiring as long as you also add a matching toggle in the HTML.
+LAYER_NAMES = ("frustums", "overlap", "voxels", "rays", "cameras")
 
 
 @dataclass
@@ -25,11 +25,14 @@ class LayerState:
     """Which layer categories are currently visible.
 
     Defaults are chosen so the first paint is informative but not cluttered:
-    frustums, voxels and cameras on, rays off (toggling rays on is a nice
-    demonstration that updates are live).
+    frustums, voxels and cameras on; rays off (toggling rays on is a nice
+    demonstration that updates are live) and overlap off, since it is the one
+    layer with a real computation behind it and it reads best once you know
+    what you are looking for.
     """
 
     frustums: bool = True
+    overlap: bool = False
     voxels: bool = True
     rays: bool = False
     cameras: bool = True

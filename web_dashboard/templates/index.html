@@ -40,6 +40,16 @@
           <span class="switch" aria-hidden="true"></span>
         </label>
 
+        <label class="toggle layer-overlap">
+          <input type="checkbox" data-layer="overlap" />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Frustum overlap</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+        <!-- Filled in from the server snapshot so the swatches always show the
+             palette that was actually computed, not a copy that can drift. -->
+        <div id="overlap-legend" class="legend"></div>
+        <p id="overlap-note" class="panel__note"></p>
+
         <label class="toggle layer-voxels">
           <input type="checkbox" data-layer="voxels" checked />
           <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Voxels</span></span>
@@ -107,21 +117,17 @@
         <p class="panel__note">Replaces current scene. Frustums point to scene centre. Supports gps coords.</p>
       </section>
 
-      <!-- ===================================================================
-           FUTURE: per-camera video preview.
-           Intentionally a placeholder. The camera list already arrives in the
-           server snapshot (snapshot.cameras), so building this needs no backend
-           change beyond serving the files. See README "Adding video previews"
-           and the renderCameraPreviews() stub in dashboard.js.
-           Remove `hidden` to make it visible.
-           =================================================================== -->
-      <section class="panel" id="camera-previews" hidden>
+      <!-- Camera list. Rows come from the server snapshot (snapshot.cameras);
+           each one focuses the map, and plays its clip pinned to the camera on
+           the map if one is found in the video folder. -->
+      <section class="panel" id="camera-panel" hidden>
         <h2 class="panel__title">Cameras</h2>
-        <div class="folder-field">
-          <label class="folder-field__label" for="video-folder">Video folder</label>
-          <input class="folder-field__input" id="video-folder" type="text" placeholder="clips/" />
+        <div class="camera-actions">
+          <button id="fit-scene-btn" class="btn" type="button">Fit scene</button>
+          <button id="load-videos-btn" class="btn" type="button">Open video_source</button>
         </div>
-        <div id="camera-list" class="camera-list"><!-- <video> per camera --></div>
+        <p id="video-status" class="panel__note"></p>
+        <div id="camera-list" class="camera-list"></div>
       </section>
 
       <footer class="sidebar__foot">deck.gl · MapLibre · Socket.IO</footer>

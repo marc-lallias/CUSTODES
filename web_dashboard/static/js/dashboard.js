@@ -5,6 +5,7 @@
      - terrain (hills/mountains) and GeoServer WMS imagery (client-only toggles)
      - Socket.IO: layer toggles (client -> server) and live pushes (server ->
        client), kept in separate layer buckets so one never clobbers the other
+     - the camera list: click to focus, play a clip pinned to the camera
      - the live-sphere demo controls
 
    Toggling never recreates the map, so the camera stays put across updates.
@@ -26,10 +27,19 @@ let mapReady = false;
 let pendingLayers = null;
 
 // Two buckets of deck.gl layers, merged on every redraw:
-//   baseSpecs    – the toggle layers (frustums/voxels/rays/cameras)
+//   baseSpecs    – the toggle layers (frustums/overlap/voxels/rays/cameras)
 //   dynamicSpecs – layers pushed from Python (the live sphere), keyed by id
 let baseSpecs = [];
 const dynamicSpecs = new Map();
+
+// Cameras + their clips.
+let cameras = [];              // [{id, name, position:[lng,lat,alt], color}]
+let sceneCenter = null;        // last known scene centre, for "Fit scene"
+let sceneView = null;
+let videoIndex = null;         // /api/videos response, once asked for
+const videoCards = new Map();  // camera id -> {marker, card, video}
+
+const rgb = (c) => `rgb(${(c || [240, 80, 80]).slice(0, 3).join(",")})`;
 
 /* ------------------------------- Map setup ------------------------------ */
 function initMap(view, center) {
@@ -47,7 +57,11 @@ function initMap(view, center) {
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
 
   // deck.gl renders on top of the base map and tracks its camera automatically.
-  overlay = new deck.MapboxOverlay({ layers: [] });
+  overlay = new deck.MapboxOverlay({
+    layers: [],
+    getTooltip: describeHover,
+    onClick: handleDeckClick,
+  });
   map.addControl(overlay);
 
   map.on("load", () => {
@@ -73,8 +87,60 @@ function setBaseLayers(specs) {
 }
 
 function redraw() {
+  if (!overlay) return;
   const specs = [...baseSpecs, ...dynamicSpecs.values()];
   overlay.setProps({ layers: buildDeckLayers(specs) });
+}
+
+/* -------------------------- Picking (hover/click) ----------------------- */
+function describeHover({ object, layer }) {
+  if (!object || !layer) return null;
+  if (layer.id === "overlap") {
+    const n = object.count;
+    return { text: `${n} camera${n === 1 ? "" : "s"} cover this cell` };
+  }
+  if (layer.id === "cameras" || layer.id === "cameras-dome") {
+    return { text: `${object.name} — click to focus` };
+  }
+  return null;
+}
+
+function handleDeckClick({ object, layer }) {
+  if (!object || !layer) return;
+  if (layer.id === "cameras" || layer.id === "cameras-dome") {
+    focusCamera(object.id);
+  }
+}
+
+/* --------------------------- Camera navigation -------------------------- */
+/** Fly to a scene centre. Used after an import and by "Fit scene". */
+function flyToScene(center, view) {
+  if (!map || !center) return;
+  const go = () =>
+    map.flyTo({
+      center: [center.longitude, center.latitude],
+      zoom: view?.zoom ?? 15.5,
+      pitch: view?.pitch ?? 55,
+      bearing: view?.bearing ?? 20,
+      duration: 1800,
+      essential: true, // survives prefers-reduced-motion
+    });
+  if (mapReady) go();
+  else map.once("load", go);
+}
+
+/** Put a single camera in the middle of the viewport. */
+function focusCamera(id) {
+  const cam = cameras.find((c) => String(c.id) === String(id));
+  if (!cam || !map) return;
+  map.flyTo({
+    center: [cam.position[0], cam.position[1]],
+    zoom: Math.max(map.getZoom(), 17),
+    pitch: 60,
+    duration: 1200,
+    essential: true,
+  });
+  markActiveRow(cam.id);
 }
 
 /* --------------------------- Terrain (relief) --------------------------- */
@@ -153,6 +219,316 @@ function applyEnvironmentFromControls() {
   if (geoserver) setGeoserver(geoserver.checked);
 }
 
+/* ---------------------------- Toggle syncing ---------------------------- */
+/* These mirror server state onto the checkboxes. They are called from every
+   socket handler, so if they throw, everything after them in that handler is
+   skipped — which is exactly how the post-import flyTo used to get lost. */
+
+function syncToggles(state) {
+  if (!state) return;
+  document.querySelectorAll("[data-layer]").forEach((cb) => {
+    const name = cb.dataset.layer;
+    if (name in state) cb.checked = Boolean(state[name]);
+  });
+}
+
+function syncSphereToggle(running) {
+  const cb = document.querySelector('[data-action="sphere"]');
+  if (cb) cb.checked = Boolean(running);
+}
+
+/* ------------------------------ Overlap legend -------------------------- */
+function renderOverlapLegend(meta) {
+  const box = document.getElementById("overlap-legend");
+  const note = document.getElementById("overlap-note");
+  if (!box) return;
+
+  if (!meta || !meta.available || !meta.legend) {
+    box.innerHTML = "";
+    if (note) note.textContent = "This scene has no frustum volumes to analyse.";
+    return;
+  }
+
+  box.innerHTML = "";
+  meta.legend.forEach((step) => {
+    const item = document.createElement("span");
+    item.className = "legend__item";
+    const sw = document.createElement("span");
+    sw.className = "legend__swatch";
+    sw.style.background = rgb(step.color); // full strength: alpha 0.07 would vanish here
+    const lb = document.createElement("span");
+    lb.textContent = step.label;
+    item.append(sw, lb);
+    box.appendChild(item);
+  });
+
+  if (note) {
+    const cell = meta.cell_m >= 1 ? Math.round(meta.cell_m) : meta.cell_m;
+    const floor = meta.min_count > 1 ? ` · ${meta.min_count}+ only` : "";
+    note.textContent =
+      `cameras per ${cell} m cell · ${meta.voxels.toLocaleString()} cells${floor}`;
+  }
+}
+
+/* ------------------------------ Camera rows ----------------------------- */
+function renderCameraRows() {
+  const list = document.getElementById("camera-list");
+  const panel = document.getElementById("camera-panel");
+  if (!list || !panel) return;
+
+  panel.hidden = cameras.length === 0;
+  list.innerHTML = "";
+
+  cameras.forEach((cam) => {
+    const row = document.createElement("div");
+    row.className = "camrow";
+    row.dataset.camId = cam.id;
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    row.title = "Focus the map on this camera";
+
+    const dot = document.createElement("span");
+    dot.className = "camrow__dot";
+    dot.style.background = rgb(cam.color);
+
+    const meta = document.createElement("span");
+    meta.className = "camrow__meta";
+    const name = document.createElement("span");
+    name.className = "camrow__name";
+    name.textContent = cam.name || `Camera ${cam.id}`;
+    const sub = document.createElement("span");
+    sub.className = "camrow__sub";
+    sub.textContent = `${cam.position[1].toFixed(4)}, ${cam.position[0].toFixed(4)}`;
+    meta.append(name, sub);
+
+    const play = document.createElement("button");
+    play.className = "camrow__play";
+    play.type = "button";
+    play.textContent = "▶";
+    play.dataset.camId = cam.id;
+    updatePlayButton(play, cam);
+
+    row.append(dot, meta, play);
+
+    const focus = () => focusCamera(cam.id);
+    row.addEventListener("click", focus);
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        focus();
+      }
+    });
+    play.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't also fire the row's focus
+      toggleVideoCard(cam);
+    });
+
+    list.appendChild(row);
+  });
+}
+
+function markActiveRow(id) {
+  document.querySelectorAll(".camrow").forEach((r) => {
+    r.classList.toggle("is-active", String(r.dataset.camId) === String(id));
+  });
+}
+
+function clipFor(cam) {
+  return videoIndex?.mapping?.[String(cam.id)] || null;
+}
+
+function updatePlayButton(btn, cam) {
+  const clip = clipFor(cam);
+  if (!videoIndex) {
+    btn.disabled = true;
+    btn.title = `Open ${videoFolderName()} first`;
+  } else if (!clip) {
+    btn.disabled = true;
+    btn.title = "No clip for this camera";
+  } else {
+    btn.disabled = false;
+    btn.title = clip.by_order
+      ? `Play ${clip.file} (matched by order — check it's the right camera)`
+      : `Play ${clip.file}`;
+  }
+  btn.classList.toggle("is-on", videoCards.has(String(cam.id)));
+}
+
+function refreshPlayButtons() {
+  document.querySelectorAll(".camrow__play").forEach((btn) => {
+    const cam = cameras.find((c) => String(c.id) === String(btn.dataset.camId));
+    if (cam) updatePlayButton(btn, cam);
+  });
+}
+
+function videoFolderName() {
+  return videoIndex?.folder || "video_source";
+}
+
+/* ---------------------------- Video previews ---------------------------- */
+/* The clip is pinned to its camera on the map rather than parked in the
+   sidebar, so you can see the feed and the frustum it belongs to at once. */
+
+async function loadVideoIndex() {
+  const status = document.getElementById("video-status");
+  const btn = document.getElementById("load-videos-btn");
+  if (status) status.textContent = "Reading folder…";
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await fetch("/api/videos");
+    if (!res.ok) throw new Error(`server said ${res.status}`);
+    videoIndex = await res.json();
+
+    const n = Object.keys(videoIndex.mapping || {}).length;
+    if (!videoIndex.exists) {
+      setVideoStatus(`No folder at ${videoIndex.path}. Create it and add clips.`, "warn");
+    } else if (!videoIndex.files.length) {
+      setVideoStatus(`${videoIndex.folder}/ is empty.`, "warn");
+    } else if (!n) {
+      setVideoStatus(
+        `${videoIndex.files.length} clip(s) in ${videoIndex.folder}/, but none match a camera id. ` +
+          `Name them like camera_<id>.mp4`,
+        "warn"
+      );
+    } else {
+      const guessed = Object.values(videoIndex.mapping).some((m) => m.by_order);
+      setVideoStatus(
+        `${n} of ${cameras.length} cameras matched in ${videoIndex.folder}/` +
+          (guessed ? " (matched by order)" : ""),
+        "ok"
+      );
+    }
+    if (videoIndex.unplayable_types?.length) {
+      console.warn(
+        "These files may not play in a browser:",
+        videoIndex.unplayable_types.join(", "),
+        "— convert to .mp4 (H.264) or .webm"
+      );
+    }
+  } catch (err) {
+    setVideoStatus(`Couldn't read the folder: ${err.message}`, "warn");
+  } finally {
+    if (btn) btn.disabled = false;
+    refreshPlayButtons();
+  }
+}
+
+function setVideoStatus(text, kind) {
+  const el = document.getElementById("video-status");
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = kind === "warn" ? "#f0a05a" : kind === "ok" ? "var(--ok)" : "var(--muted)";
+}
+
+function toggleVideoCard(cam) {
+  const key = String(cam.id);
+  if (videoCards.has(key)) {
+    closeVideoCard(key);
+  } else {
+    openVideoCard(cam);
+  }
+  refreshPlayButtons();
+}
+
+function openVideoCard(cam) {
+  const clip = clipFor(cam);
+  if (!clip || !map) return;
+
+  const card = document.createElement("div");
+  card.className = "vidcard";
+  card.style.setProperty("--cam", rgb(cam.color));
+
+  const head = document.createElement("div");
+  head.className = "vidcard__head";
+
+  const dot = document.createElement("span");
+  dot.className = "vidcard__dot";
+
+  const name = document.createElement("span");
+  name.className = "vidcard__name";
+  name.textContent = cam.name || `Camera ${cam.id}`; // textContent: names come from user JSON
+
+  const mkBtn = (label, act, title) => {
+    const b = document.createElement("button");
+    b.className = "vidcard__btn";
+    b.type = "button";
+    b.textContent = label;
+    b.title = title;
+    b.dataset.act = act;
+    return b;
+  };
+  const collapseBtn = mkBtn("–", "collapse", "Collapse");
+  const fullBtn = mkBtn("⛶", "full", "Fullscreen");
+  const closeBtn = mkBtn("✕", "close", "Close");
+
+  head.append(dot, name, collapseBtn, fullBtn, closeBtn);
+
+  const body = document.createElement("div");
+  body.className = "vidcard__body";
+  const video = document.createElement("video");
+  video.src = `/videos/${clip.file.split("/").map(encodeURIComponent).join("/")}`;
+  video.controls = true;
+  video.muted = true;      // required for autoplay to be allowed
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.addEventListener("error", () => {
+    body.classList.add("is-error");
+    body.dataset.error = `Can't play ${clip.file} — try .mp4 (H.264) or .webm`;
+  });
+  body.appendChild(video);
+  card.append(head, body);
+
+  collapseBtn.addEventListener("click", () => {
+    const collapsed = card.classList.toggle("is-collapsed");
+    collapseBtn.textContent = collapsed ? "+" : "–";
+    collapseBtn.title = collapsed ? "Expand" : "Collapse";
+  });
+  fullBtn.addEventListener("click", () => enterFullscreen(body, video));
+  closeBtn.addEventListener("click", () => {
+    closeVideoCard(String(cam.id));
+    refreshPlayButtons();
+  });
+  // Clicking the card shouldn't feel like clicking the map behind it.
+  card.addEventListener("mousedown", (e) => e.stopPropagation());
+
+  const marker = new maplibregl.Marker({ element: card, anchor: "bottom", offset: [0, -14] })
+    .setLngLat([cam.position[0], cam.position[1]])
+    .addTo(map);
+
+  videoCards.set(String(cam.id), { marker, card, video });
+  video.play().catch(() => {
+    /* autoplay refused — the controls are right there */
+  });
+  focusCamera(cam.id);
+}
+
+function closeVideoCard(key) {
+  const entry = videoCards.get(key);
+  if (!entry) return;
+  entry.video.pause();
+  entry.video.removeAttribute("src");
+  entry.video.load(); // drop the buffer instead of leaving it downloading
+  entry.marker.remove();
+  videoCards.delete(key);
+}
+
+function closeAllVideoCards() {
+  [...videoCards.keys()].forEach(closeVideoCard);
+}
+
+function enterFullscreen(body, video) {
+  // Fullscreen the body, not the card: MapLibre keeps a transform on the marker
+  // element to position it, which fights the fullscreen layout. iOS Safari only
+  // ever allows the <video> itself, hence the fallback.
+  if (body.requestFullscreen) {
+    body.requestFullscreen().catch(() => video.webkitEnterFullscreen?.());
+  } else if (video.webkitEnterFullscreen) {
+    video.webkitEnterFullscreen();
+  }
+}
+
 /* ------------------------------- Controls ------------------------------- */
 function initControls() {
   // Layer toggles -> server (deck.gl layers over WebSocket).
@@ -182,7 +558,14 @@ function initControls() {
     });
   });
 
-  // --- NEW: JSON import controls (scene.json + cameras.json or per-cam) ---
+  const loadVideos = document.getElementById("load-videos-btn");
+  if (loadVideos) loadVideos.addEventListener("click", loadVideoIndex);
+
+  // "Fit scene" needs no server round-trip — the last snapshot already told us
+  // where the scene is.
+  const fit = document.getElementById("fit-scene-btn");
+  if (fit) fit.addEventListener("click", () => flyToScene(sceneCenter, sceneView));
+
   initImportControls();
 }
 
@@ -269,6 +652,18 @@ function setStatus(kind, text) {
 }
 
 /* ------------------------------- Sockets -------------------------------- */
+function applySnapshot(snap) {
+  appConfig = snap.config || {};
+  cameras = snap.cameras || [];
+  sceneCenter = snap.center || sceneCenter;
+  sceneView = snap.view || sceneView;
+  setBaseLayers(snap.layers);
+  syncToggles(snap.state);
+  syncSphereToggle(snap.sphere_running);
+  renderOverlapLegend(snap.overlap);
+  renderCameraRows();
+}
+
 function initSocket() {
   socket = io(); // same-origin
 
@@ -278,13 +673,8 @@ function initSocket() {
 
   // Full scene for a freshly connected client.
   socket.on("snapshot", (snap) => {
-    appConfig = snap.config || {};
     if (!map) initMap(snap.view, snap.center || CENTER_FALLBACK);
-    setBaseLayers(snap.layers);
-    syncToggles(snap.state);
-    syncSphereToggle(snap.sphere_running);
-    // Camera list is already here for the future video panel:
-    // renderCameraPreviews(snap.cameras);
+    applySnapshot(snap);
   });
 
   // A toggle happened (here or on another client).
@@ -293,31 +683,21 @@ function initSocket() {
     syncToggles(msg.state);
   });
 
-  // --- after JSON import: reload layers + auto-fly to new scene center ---
+  // --- after JSON import: reload layers + fly to the new scene centre ---
   socket.on("scene_reloaded", (snap) => {
-    appConfig = snap.config || {};
-    setBaseLayers(snap.layers);
-    syncToggles(snap.state);
-    syncSphereToggle(snap.sphere_running);
+    // The old scene's clips point at cameras that no longer exist.
+    closeAllVideoCards();
+    videoIndex = null;
+    setVideoStatus("", null);
 
-    // Auto-center / fly to the loaded scene (user request)
-    if (map && snap.center) {
-      setTimeout(() => {
-        map.flyTo({
-          center: [snap.center.longitude, snap.center.latitude],
-          zoom: 15.5,
-          pitch: 55,
-          bearing: 20,
-          duration: 1500
-        });
-      }, 150);
-    }
+    applySnapshot(snap);
+    flyToScene(snap.center, snap.view);
 
     const st = document.getElementById("import-status");
     if (st) {
-      st.textContent = "Scene loaded ✓  (centered)";
+      st.textContent = `Scene loaded — ${cameras.length} camera(s), centred`;
       st.style.color = "var(--ok)";
-      setTimeout(() => { st.textContent = ""; st.style.color = "var(--muted)"; }, 2500);
+      setTimeout(() => { st.textContent = ""; st.style.color = "var(--muted)"; }, 3000);
     }
   });
 
@@ -346,26 +726,6 @@ function initSocket() {
   // The shared sphere demo started/stopped somewhere; sync the toggle.
   socket.on("sphere_state", (msg) => syncSphereToggle(msg.running));
 }
-
-/* ===========================================================================
-   FUTURE: per-camera video preview.
-   The data is already delivered (snapshot.cameras: [{id, name, position}]).
-   A first implementation needs no backend change beyond serving the files:
-
-     function renderCameraPreviews(cameras) {
-       const list = document.getElementById("camera-list");
-       list.innerHTML = "";
-       const folder = document.getElementById("video-folder").value || "";
-       cameras.forEach((cam) => {
-         const v = document.createElement("video");
-         v.src = `/videos/${folder}/${cam.id}.mp4`; // see app.py /videos route
-         v.controls = true;
-         v.muted = true;
-         list.appendChild(v);
-       });
-       document.getElementById("camera-previews").hidden = false;
-     }
-   =========================================================================== */
 
 /* -------------------------------- Boot ---------------------------------- */
 window.addEventListener("DOMContentLoaded", () => {

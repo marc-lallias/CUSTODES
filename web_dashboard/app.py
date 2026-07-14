@@ -14,7 +14,10 @@ implementation (see scene_source.py). Nothing else here changes.
 
 from __future__ import annotations
 
-from flask import Flask, jsonify, render_template
+import json
+import os
+
+from flask import Flask, jsonify, render_template, send_from_directory
 from flask_socketio import SocketIO
 
 from config import Config
@@ -24,6 +27,7 @@ from realtime import SpherePusher
 from scene_source import DemoSceneSource
 from scene_json_source import JsonSceneSource
 from socket_events import register_socket_events
+from video_library import VideoLibrary
 
 
 def create_app() -> tuple[Flask, SocketIO]:
@@ -46,9 +50,27 @@ def create_app() -> tuple[Flask, SocketIO]:
         },
     }
 
+    # How every PyDeckMap gets built — at startup *and* on every JSON import.
+    # Dashboard keeps these so set_scene() can't silently drop them.
+    map_options = {
+        "camera_dome_m": Config.CAMERA_DOME_M,
+        "overlap_config": {
+            "cell_m": Config.OVERLAP_CELL_M,
+            "min_count": Config.OVERLAP_MIN_COUNT,
+            "max_count": Config.OVERLAP_MAX_COUNT,
+            "max_voxels": Config.OVERLAP_MAX_VOXELS,
+            "z_min": Config.OVERLAP_Z_MIN,
+            "z_max": Config.OVERLAP_Z_MAX,
+        },
+    }
+
     # Compose the scene -> map -> dashboard chain, plus the real-time pusher.
     scene = DemoSceneSource()
-    dashboard = Dashboard(PyDeckMap(scene), client_config=client_config)
+    dashboard = Dashboard(
+        PyDeckMap(scene, **map_options),
+        client_config=client_config,
+        map_options=map_options,
+    )
     sphere = SpherePusher(socketio, scene, hz=Config.SPHERE_HZ)
 
     register_socket_events(socketio, dashboard, sphere)
@@ -72,27 +94,36 @@ def create_app() -> tuple[Flask, SocketIO]:
             return jsonify(error="unknown action; use start|stop"), 400
         return jsonify(running=sphere.running)
 
-    # --- Future: serve video clips ---------------------------------------
-    # Uncomment to stream files from the mounted VIDEO_FOLDER. Keep the
-    # send_from_directory call so paths can't escape the folder.
-    #
-    # from flask import send_from_directory
-    #
-    # @app.route("/videos/<path:filename>")
-    # def videos(filename):
-    #     return send_from_directory(app.config["VIDEO_FOLDER"], filename)
+    # --- Video previews ---------------------------------------------------
+    # /api/videos tells the sidebar which cameras have a clip; /videos/<name>
+    # streams it. send_from_directory does the safe path join, so a filename
+    # like ../../etc/passwd can't escape the folder.
+    @app.route("/api/videos")
+    def api_videos():
+        library = VideoLibrary(app.config["VIDEO_FOLDER"])
+        return jsonify(library.describe(dashboard.cameras()))
+
+    @app.route("/videos/<path:filename>")
+    def videos(filename: str):
+        library = VideoLibrary(app.config["VIDEO_FOLDER"])
+        if not library.exists:
+            return jsonify(error=f"no such folder: {library.root}"), 404
+        # conditional=True enables range requests, which is what lets you seek
+        # in the <video> element instead of downloading the whole clip first.
+        return send_from_directory(library.root, filename, conditional=True)
 
     # --- AUTO-LOAD from default_load/ folder on startup (if present) -----
     # Put scene.json + cameras.json (or camera_*.json) in ./default_load/
     # The app will start with your real data loaded, frustums colored/oriented
     # correctly, and map centered. You can still use the UI "Load into scene"
     # to override later.
-    import os
-    import json
     default_folder = "default_load"
-    if os.path.exists(default_folder):
+    if os.path.isdir(default_folder):
         scene_path = os.path.join(default_folder, "scene.json")
-        cam_files = [f for f in os.listdir(default_folder) if f.endswith(".json") and f != "scene.json"]
+        cam_files = sorted(
+            f for f in os.listdir(default_folder)
+            if f.endswith(".json") and f != "scene.json"
+        )
 
         scene_d = None
         if os.path.exists(scene_path):
@@ -100,8 +131,8 @@ def create_app() -> tuple[Flask, SocketIO]:
                 scene_d = json.load(f)
 
         cameras_list = []
-        for f in cam_files:
-            with open(os.path.join(default_folder, f)) as ff:
+        for name in cam_files:
+            with open(os.path.join(default_folder, name)) as ff:
                 data = json.load(ff)
                 if isinstance(data, list):
                     cameras_list.extend(data)
@@ -109,7 +140,7 @@ def create_app() -> tuple[Flask, SocketIO]:
                     cameras_list.append(data)
 
         if cameras_list:
-            print(f"✅ Auto-loading scene + {len(cameras_list)} cameras from {default_folder}/")
+            print(f"Auto-loading scene + {len(cameras_list)} cameras from {default_folder}/")
             try:
                 new_scene = JsonSceneSource(scene_d, cameras_list)
                 dashboard.set_scene(new_scene)

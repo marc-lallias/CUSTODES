@@ -59,6 +59,24 @@ def _norm(a: Vec3) -> Vec3:
     return (a[0] / length, a[1] / length, a[2] / length)
 
 
+def camera_color(idx: int, n: int) -> list[int]:
+    """A distinct colour per camera, spread evenly around the hue circle.
+
+    Few cameras get wildly different colours; a hundred cameras get a smooth
+    gradient. Shared by every SceneSource so a camera's marker, its frustum and
+    its row in the sidebar always agree.
+    """
+    if n <= 0:
+        return [255, 100, 100]
+    hue = (idx % n) / float(n)
+    two_pi = 2 * math.pi
+    rgb = [
+        int(255 * (0.5 + 0.5 * math.sin(two_pi * hue + phase)))
+        for phase in (0.0, two_pi / 3, 4 * math.pi / 3)
+    ]
+    return [max(0, min(255, c)) for c in rgb]
+
+
 class SceneSource(ABC):
     """Read-only view of a scene in geographic coordinates."""
 
@@ -87,6 +105,30 @@ class SceneSource(ABC):
     @abstractmethod
     def rays(self) -> list[dict[str, Any]]:
         """Rays: ``{"from": [lng,lat,alt], "to": [lng,lat,alt], "color": [r,g,b,a]}``."""
+
+    # -- optional ---------------------------------------------------------
+    def frustum_volumes(self) -> list[dict[str, Any]]:
+        """Solid frustums, used by the overlap layer (frustum_overlap.py).
+
+        One record per camera::
+
+            {"camera_id": str,
+             "apex":    [lng, lat, alt],
+             "corners": [[lng, lat, alt] x 4]}   # cyclic order, far face
+
+        Two rules matter:
+
+        * ``corners`` must go **around** the far rectangle (not diagonally),
+          otherwise the side planes come out inside-out.
+        * Do **not** clip the corners to the ground here. Clamping a corner's
+          altitude bends the far face out of plane and the solid stops being
+          convex, which breaks the half-space test. ``FrustumOverlap`` applies
+          its own ``z_min`` cut, which is the correct way to do it.
+
+        Not abstract: returning ``[]`` (the default) simply means this source
+        does not support the overlap layer, and every other layer still works.
+        """
+        return []
 
 
 class DemoSceneSource(SceneSource):
@@ -124,23 +166,31 @@ class DemoSceneSource(SceneSource):
                     "name": f"Camera {i + 1}",
                     "local": (east, north, self._cam_height_m),
                     "position": self._to_lnglat(east, north, self._cam_height_m),
+                    "color": camera_color(i, self._n_cameras),
                 }
             )
         return cams
 
     def cameras(self) -> list[dict[str, Any]]:
         return [
-            {"id": c["id"], "name": c["name"], "position": c["position"]}
+            {"id": c["id"], "name": c["name"], "position": c["position"], "color": c["color"]}
             for c in self._cameras
         ]
 
     # -- frustums ---------------------------------------------------------
-    def frustums(self) -> list[dict[str, Any]]:
-        paths: list[dict[str, Any]] = []
+    def _geometry(self) -> list[dict[str, Any]]:
+        """Apex + far corners per camera, in world coords. One source of truth
+        for both the wireframe (``frustums``) and the solid
+        (``frustum_volumes``), so the two can never drift apart."""
         look_at: Vec3 = (0.0, 0.0, 6.0)   # near the ground at scene centre
-        far = 70.0                         # metres from apex to far plane
+        # The apex sits ~133 m from look_at, so the far plane has to be past
+        # that for the frustums to actually cross each other over the voxel
+        # grid. At 70 m they stopped half way and the overlap layer had nothing
+        # to find — the cameras never saw the thing they were pointed at.
+        far = 165.0                        # metres from apex to far plane
         half_w, half_h = 26.0, 18.0        # far-plane half extents (metres)
 
+        out: list[dict[str, Any]] = []
         for cam in self._cameras:
             apex: Vec3 = cam["local"]
             forward = _norm(_sub(look_at, apex))
@@ -154,16 +204,39 @@ class DemoSceneSource(SceneSource):
                 _add(far_center, _add(_scale(right, -half_w), _scale(cam_up, -half_h))),
                 _add(far_center, _add(_scale(right, -half_w), _scale(cam_up, half_h))),
             ]
-            apex_w = self._to_lnglat(*apex)
-            corners_w = [self._to_lnglat(*c) for c in corners]
+            out.append(
+                {
+                    "camera_id": cam["id"],
+                    "apex": self._to_lnglat(*apex),
+                    "corners": [self._to_lnglat(*c) for c in corners],
+                    "color": cam["color"],
+                }
+            )
+        return out
 
+    def frustums(self) -> list[dict[str, Any]]:
+        paths: list[dict[str, Any]] = []
+        for geom in self._geometry():
+            apex_w = geom["apex"]
+            corners_w = geom["corners"]
+            edge_color = geom["color"] + [200]
             # Four edges from apex to each far corner ...
             for corner_w in corners_w:
-                paths.append({"camera_id": cam["id"], "path": [apex_w, corner_w]})
+                paths.append(
+                    {"camera_id": geom["camera_id"], "path": [apex_w, corner_w], "color": edge_color}
+                )
             # ... plus the far rectangle.
-            paths.append({"camera_id": cam["id"], "path": corners_w + [corners_w[0]]})
-
+            paths.append(
+                {
+                    "camera_id": geom["camera_id"],
+                    "path": corners_w + [corners_w[0]],
+                    "color": edge_color,
+                }
+            )
         return paths
+
+    def frustum_volumes(self) -> list[dict[str, Any]]:
+        return self._geometry()
 
     # -- voxels -----------------------------------------------------------
     def voxels(self) -> list[dict[str, Any]]:

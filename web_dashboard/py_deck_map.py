@@ -28,6 +28,9 @@ Either way, the rest of the app only sees ``LayerSpec`` objects.
 
 from __future__ import annotations
 
+from typing import Any
+
+from frustum_overlap import DEFAULT_PALETTE, FrustumOverlap
 from models import LayerSpec, LayerState
 from scene_source import SceneSource
 
@@ -40,8 +43,21 @@ CAMERA_COLOR = [240, 80, 80]
 class PyDeckMap:
     """Builds deck.gl layer specs from a scene."""
 
-    def __init__(self, scene: SceneSource):
+    def __init__(
+        self,
+        scene: SceneSource,
+        overlap_config: dict[str, Any] | None = None,
+        camera_dome_m: float = 18.0,
+    ):
         self.scene = scene
+        self.overlap_config = overlap_config or {}
+        self.camera_dome_m = camera_dome_m
+        # The overlap grid is the only layer with real work behind it, and
+        # build() runs on every toggle. Cache it — the cache dies with the
+        # instance, and Dashboard makes a new instance per scene, so it can
+        # never serve stale geometry.
+        self._overlap_cache: LayerSpec | None = None
+        self._overlap_meta: dict[str, Any] = {}
 
     def view_state(self) -> dict[str, float]:
         """Initial camera. The base map owns it after first paint."""
@@ -58,6 +74,7 @@ class PyDeckMap:
         """Return specs only for the categories that are switched on."""
         builders = {
             "frustums": self._frustums,
+            "overlap": self._overlap,
             "voxels": self._voxels,
             "rays": self._rays,
             "cameras": self._cameras,
@@ -79,7 +96,7 @@ class PyDeckMap:
     # deck_layers.js; props here override or supplement them.
 
     def _frustums(self):
-        """Returns list of LayerSpecs: PathLayer (edges) + PolygonLayer (translucent filled far faces)."""
+        """PathLayer (edges) + PolygonLayer (translucent faces)."""
         all_data = self.scene.frustums() or []
         path_data = [d for d in all_data if "path" in d]
         poly_data = [d for d in all_data if "polygon" in d]
@@ -114,6 +131,72 @@ class PyDeckMap:
             ))
         return layers
 
+    # -- overlap ----------------------------------------------------------
+    def _overlap(self) -> LayerSpec | None:
+        """Coverage map: how many frustums see each cell of the scene.
+
+        Drawn with ColumnLayer rather than PolygonLayer on purpose. A column is
+        genuinely extruded geometry, so it survives frustums that point steeply
+        up; PolygonLayer triangulates in 2D and near-vertical faces vanish.
+        """
+        if self._overlap_cache is not None:
+            return self._overlap_cache
+
+        volumes = self.scene.frustum_volumes() or []
+        if not volumes:
+            self._overlap_meta = {"available": False}
+            return None
+
+        cfg = self.overlap_config
+        analysis = FrustumOverlap(
+            volumes,
+            self.scene.center(),
+            cell_m=cfg.get("cell_m", 0.0),
+            min_count=cfg.get("min_count", 1),
+            max_count=cfg.get("max_count", 4),
+            max_voxels=cfg.get("max_voxels", 90_000),
+            z_min=cfg.get("z_min", 0.0),
+            z_max=cfg.get("z_max"),
+        )
+        voxels = analysis.voxels()
+        cell = getattr(analysis, "cell_used", cfg.get("cell_m") or 0.0)
+
+        self._overlap_meta = {
+            "available": True,
+            "cell_m": cell,
+            "voxels": len(voxels),
+            "min_count": analysis.min_count,
+            "legend": analysis.legend(),
+        }
+        if not voxels:
+            return None
+
+        # diskResolution 4 + 45° turns a "column" into a square box. The
+        # circumradius of a square of side `cell` is cell/sqrt(2); shaving 10%
+        # off leaves a hairline gap so individual cells stay legible instead of
+        # fusing into one opaque brick.
+        self._overlap_cache = LayerSpec(
+            id="overlap",
+            deck_type="ColumnLayer",
+            data=voxels,
+            props={
+                "diskResolution": 4,
+                "angle": 45,
+                "radius": max(cell * 0.7071 * 0.9, 0.5),
+                "extruded": True,
+                "elevationScale": 0.9,
+                "material": False,   # unlit: this is a data field, not an object
+                "pickable": True,
+                # getFillColor + getElevation come from the per-record accessors.
+            },
+        )
+        return self._overlap_cache
+
+    def overlap_meta(self) -> dict[str, Any]:
+        """Resolution / legend info for the sidebar. Forces the computation."""
+        self._overlap()
+        return self._overlap_meta or {"available": False}
+
     def _voxels(self) -> LayerSpec:
         return LayerSpec(
             id="voxels",
@@ -143,20 +226,56 @@ class PyDeckMap:
             },
         )
 
-    def _cameras(self) -> LayerSpec:
-        return LayerSpec(
-            id="cameras",
-            deck_type="ScatterplotLayer",
-            data=self.scene.cameras(),
-            props={
-                "getFillColor": CAMERA_COLOR,
-                "radiusUnits": "pixels",
-                "getRadius": 6,
-                "radiusMinPixels": 4,
-                "stroked": True,
-                "getLineColor": [255, 255, 255],
-                "lineWidthMinPixels": 1,
-                # Each record keeps id/name, which the future video panel reuses
-                # (e.g. via deck.gl picking -> open that camera's clip).
-            },
-        )
+    # -- cameras ----------------------------------------------------------
+    def _cameras(self):
+        """Two layers per camera, because one can't be visible at every zoom.
+
+        A dome sized in *metres* is the honest 3D object, but it shrinks to
+        nothing on a 7 km scene. A marker sized in *pixels* never disappears
+        but tells you nothing about the site. Drawing both gives a hardware
+        installation up close and a legible pin from orbit — and the flat
+        marker is billboarded, so it always faces you.
+
+        Both carry each camera's own colour, matching its frustum and its row
+        in the sidebar.
+        """
+        cams = self.scene.cameras() or []
+        if not cams:
+            return []
+
+        dome_data = [{**c, "radius": self.camera_dome_m} for c in cams]
+
+        return [
+            LayerSpec(
+                id="cameras-dome",
+                deck_type="SimpleMeshLayer",
+                data=dome_data,
+                props={
+                    "mesh": "dome",     # resolved to real geometry in deck_layers.js
+                    "sizeScale": 1,
+                    "pickable": True,
+                },
+            ),
+            LayerSpec(
+                id="cameras",
+                deck_type="ScatterplotLayer",
+                data=cams,
+                props={
+                    "radiusUnits": "pixels",
+                    "getRadius": 7,
+                    "radiusMinPixels": 5,
+                    "radiusMaxPixels": 9,
+                    "billboard": True,      # always faces the viewer
+                    "stroked": True,
+                    "getLineColor": [255, 255, 255],
+                    "lineWidthUnits": "pixels",
+                    "getLineWidth": 2,
+                    "lineWidthMinPixels": 1.5,
+                    "opacity": 1.0,
+                    "pickable": True,
+                    # getFillColor comes from each record's "color" — no constant
+                    # here, or every camera would look identical again.
+                    # id/name ride along for picking -> focus / video preview.
+                },
+            ),
+        ]
