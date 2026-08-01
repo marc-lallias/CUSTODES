@@ -28,6 +28,7 @@ from scene_source import DemoSceneSource
 from scene_json_source import JsonSceneSource
 from socket_events import register_socket_events
 from video_library import VideoLibrary
+from voxel_store import VoxelStore
 
 
 def create_app() -> tuple[Flask, SocketIO]:
@@ -50,17 +51,26 @@ def create_app() -> tuple[Flask, SocketIO]:
         },
     }
 
+    # The live-detection voxel store is a WEB-SERVER singleton: the detection
+    # server pushes cube values into it, and it outlives scene reloads (its grid
+    # is re-pointed at each new scene by PyDeckMap). Stale cubes reset to 0 after
+    # VOXEL_RESET_AFTER seconds.
+    detection_store = VoxelStore(
+        reset_after=Config.VOXEL_RESET_AFTER,
+        layer_id="voxels",
+    )
+
     # How every PyDeckMap gets built — at startup *and* on every JSON import.
-    # Dashboard keeps these so set_scene() can't silently drop them.
+    # Dashboard keeps these so set_scene() can't silently drop them. The grid is
+    # built from each scene's box inside PyDeckMap; CELL_M is the cube size.
     map_options = {
         "camera_dome_m": Config.CAMERA_DOME_M,
+        "cell_m": Config.VOXEL_CELL_M,
+        "detection_store": detection_store,
         "overlap_config": {
-            "cell_m": Config.OVERLAP_CELL_M,
             "min_count": Config.OVERLAP_MIN_COUNT,
             "max_count": Config.OVERLAP_MAX_COUNT,
-            "max_voxels": Config.OVERLAP_MAX_VOXELS,
-            "z_min": Config.OVERLAP_Z_MIN,
-            "z_max": Config.OVERLAP_Z_MAX,
+            "max_cubes": Config.OVERLAP_MAX_CUBES,
         },
     }
 
@@ -73,7 +83,7 @@ def create_app() -> tuple[Flask, SocketIO]:
     )
     sphere = SpherePusher(socketio, scene, hz=Config.SPHERE_HZ)
 
-    register_socket_events(socketio, dashboard, sphere)
+    register_socket_events(socketio, dashboard, sphere, detection_store)
 
     @app.route("/")
     def index():
@@ -139,8 +149,14 @@ def create_app() -> tuple[Flask, SocketIO]:
                 elif data:
                     cameras_list.append(data)
 
-        if cameras_list:
-            print(f"Auto-loading scene + {len(cameras_list)} cameras from {default_folder}/")
+        # Load if we have EITHER a scene.json OR camera files. Previously this
+        # only fired when cameras existed, so a scene.json on its own was
+        # silently ignored and the app stayed on the default demo scene.
+        if scene_d is not None or cameras_list:
+            print(
+                f"Auto-loading from {default_folder}/ "
+                f"(scene.json={'yes' if scene_d else 'no'}, {len(cameras_list)} camera(s))"
+            )
             try:
                 new_scene = JsonSceneSource(scene_d, cameras_list)
                 dashboard.set_scene(new_scene)

@@ -30,9 +30,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from frustum_overlap import DEFAULT_PALETTE, FrustumOverlap
+from frustum_overlap import FrustumOverlap
 from models import LayerSpec, LayerState
 from scene_source import SceneSource
+from voxel_grid import CELL_M, VoxelGrid
+from voxel_store import VoxelStore
 
 # Layer colours live here because colour is a rendering decision. They match
 # the swatches in the sidebar so the controls double as a live legend.
@@ -41,23 +43,68 @@ CAMERA_COLOR = [240, 80, 80]
 
 
 class PyDeckMap:
-    """Builds deck.gl layer specs from a scene."""
+    """Builds deck.gl layer specs from a scene.
+
+    Two cube layers, both on the scene's CELL_M voxel grid:
+
+    * **voxels**   — the live-detection store (a dumb VoxelStore owned by the
+      web server). The detection server pushes cube values into it; it draws
+      them and resets stale ones to 0.
+    * **overlap**  — which cubes of that same grid are seen by 2+ cameras,
+      recomputed per scene, coloured by camera count.
+    """
 
     def __init__(
         self,
         scene: SceneSource,
         overlap_config: dict[str, Any] | None = None,
         camera_dome_m: float = 18.0,
+        cell_m: float = CELL_M,
+        detection_store: VoxelStore | None = None,
     ):
         self.scene = scene
         self.overlap_config = overlap_config or {}
         self.camera_dome_m = camera_dome_m
-        # The overlap grid is the only layer with real work behind it, and
-        # build() runs on every toggle. Cache it — the cache dies with the
-        # instance, and Dashboard makes a new instance per scene, so it can
-        # never serve stale geometry.
-        self._overlap_cache: LayerSpec | None = None
+        self.cell_m = cell_m
+
+        # The voxel grid is the scene's box chopped into CELL_M cubes. Built from
+        # whatever the scene exposes as its box (see _grid_for_scene).
+        self.grid = self._grid_for_scene(scene, cell_m)
+
+        # Live-detection store, shared from the web server so it outlives scene
+        # reloads. Check `is None`, not truthiness (an empty store is falsy).
+        if detection_store is not None:
+            self.detection_store = detection_store
+            self.detection_store.set_grid(self.grid)  # point it at this scene's grid
+        else:
+            self.detection_store = VoxelStore(grid=self.grid, layer_id="voxels")
+
+        # Overlap is recomputed per scene (build() runs on every toggle).
+        self._overlap_built = False
+        self._overlap_spec: LayerSpec | None = None
         self._overlap_meta: dict[str, Any] = {}
+
+    @staticmethod
+    def _grid_for_scene(scene: SceneSource, cell_m: float) -> VoxelGrid:
+        """Build the cube grid from the scene's box.
+
+        A JsonSceneSource carries ``scene_dict`` (center/size/coords); use it. A
+        scene without one falls back to a box centred on the scene centre.
+        """
+        scene_dict = getattr(scene, "scene_dict", None)
+        if scene_dict:
+            return VoxelGrid(scene_dict, cell_m=cell_m)
+        # Fallback: no explicit box. Put a default-sized box at the origin so the
+        # grid still has somewhere to live (used by the demo scene).
+        c = scene.center()
+        origin_lat = getattr(scene, "_lat", c["latitude"])
+        origin_lng = getattr(scene, "_lng", c["longitude"])
+        fake = {
+            "center": [0.0, 0.0, 40.0],
+            "size": [400.0, 400.0, 160.0],
+            "coords": {"origin": [origin_lat, origin_lng, 0.0]},
+        }
+        return VoxelGrid(fake, cell_m=cell_m)
 
     def view_state(self) -> dict[str, float]:
         """Initial camera. The base map owns it after first paint."""
@@ -71,11 +118,18 @@ class PyDeckMap:
         }
 
     def build(self, state: LayerState) -> list[LayerSpec]:
-        """Return specs only for the categories that are switched on."""
+        """Return specs only for the categories that are switched on.
+
+        Note ``voxels`` is deliberately absent: the live-detection layer is
+        push-driven (server -> client via ``dynamic_layer``), so it lives in the
+        browser's dynamic bucket, not the toggle-path base layers. Building it
+        here too would hand deck.gl two layers with the same id. The socket
+        layer decides when to push it (see socket_events._broadcast_voxels), and
+        the toggle only gates whether that push happens.
+        """
         builders = {
             "frustums": self._frustums,
             "overlap": self._overlap,
-            "voxels": self._voxels,
             "rays": self._rays,
             "cameras": self._cameras,
         }
@@ -89,6 +143,20 @@ class PyDeckMap:
                     specs.append(res)
         # Drop anything that turned out empty so the client isn't handed noise.
         return [spec for spec in specs if getattr(spec, "data", None)]
+
+    def voxels_layer_spec(self) -> dict[str, Any] | None:
+        """The live-detection voxels as a plain layer-spec dict, for the push
+        channel. None when the store is empty."""
+        if self.detection_store.is_empty():
+            return None
+        return self.detection_store.to_layer_spec()
+
+    def voxels_meta(self) -> dict[str, Any]:
+        """Cell size + live count for the detection-voxels sidebar panel."""
+        return {
+            "cell_m": self.grid.cell,
+            "count": len(self.detection_store),
+        }
 
     # -- per-category rendering ------------------------------------------
     # Each method picks a deck.gl layer type and props. Accessors that read
@@ -132,86 +200,78 @@ class PyDeckMap:
         return layers
 
     # -- overlap ----------------------------------------------------------
-    def _overlap(self) -> LayerSpec | None:
-        """Coverage map: how many frustums see each cell of the scene.
-
-        Drawn with ColumnLayer rather than PolygonLayer on purpose. A column is
-        genuinely extruded geometry, so it survives frustums that point steeply
-        up; PolygonLayer triangulates in 2D and near-vertical faces vanish.
-        """
-        if self._overlap_cache is not None:
-            return self._overlap_cache
+    def _ensure_overlap(self) -> None:
+        """Compute the overlap cubes once per scene: which grid cubes are seen
+        by min_count+ cameras. Cheap on repeat calls (runs once)."""
+        if self._overlap_built:
+            return
+        self._overlap_built = True
 
         volumes = self.scene.frustum_volumes() or []
         if not volumes:
             self._overlap_meta = {"available": False}
-            return None
+            self._overlap_spec = None
+            return
 
         cfg = self.overlap_config
         analysis = FrustumOverlap(
             volumes,
-            self.scene.center(),
-            cell_m=cfg.get("cell_m", 0.0),
-            min_count=cfg.get("min_count", 1),
+            self.grid,
+            min_count=cfg.get("min_count", 2),
             max_count=cfg.get("max_count", 4),
-            max_voxels=cfg.get("max_voxels", 90_000),
-            z_min=cfg.get("z_min", 0.0),
-            z_max=cfg.get("z_max"),
+            max_cubes=cfg.get("max_cubes", 60_000),
         )
-        voxels = analysis.voxels()
-        cell = getattr(analysis, "cell_used", cfg.get("cell_m") or 0.0)
+        cubes = analysis.voxels()
 
-        self._overlap_meta = {
-            "available": True,
-            "cell_m": cell,
-            "voxels": len(voxels),
-            "min_count": analysis.min_count,
-            "legend": analysis.legend(),
-        }
-        if not voxels:
-            return None
+        if not cubes:
+            self._overlap_spec = None
+            self._overlap_meta = {
+                "available": True,
+                "cell_m": self.grid.cell,
+                "voxels": 0,
+                "min_count": analysis.min_count,
+                "max_count": analysis.max_count,
+                "legend": analysis.legend(),
+            }
+            return
 
-        # diskResolution 4 + 45° turns a "column" into a square box. The
-        # circumradius of a square of side `cell` is cell/sqrt(2); shaving 10%
-        # off leaves a hairline gap so individual cells stay legible instead of
-        # fusing into one opaque brick.
-        self._overlap_cache = LayerSpec(
+        # Draw the cubes edge-to-edge. If the analysis coarsened the grid
+        # (large scene), each drawn block is cell*step wide, so size the square
+        # column to that — otherwise coarsened blocks wouldn't touch.
+        block = self.grid.cell * getattr(analysis, "step", 1)
+        radius = block / 1.41421356
+        self._overlap_spec = LayerSpec(
             id="overlap",
             deck_type="ColumnLayer",
-            data=voxels,
+            data=cubes,
             props={
                 "diskResolution": 4,
                 "angle": 45,
-                "radius": max(cell * 0.7071 * 0.9, 0.5),
+                "radius": radius,
                 "extruded": True,
-                "elevationScale": 0.9,
-                "material": False,   # unlit: this is a data field, not an object
+                "elevationScale": 1.0,
+                "material": False,
                 "pickable": True,
-                # getFillColor + getElevation come from the per-record accessors.
             },
         )
-        return self._overlap_cache
+        self._overlap_meta = {
+            "available": True,
+            "cell_m": self.grid.cell,
+            "voxels": len(cubes),
+            "min_count": analysis.min_count,
+            "max_count": analysis.max_count,
+            "legend": analysis.legend(),
+        }
+
+    def _overlap(self) -> LayerSpec | None:
+        """The overlap cubes: grid cells seen by min_count+ cameras."""
+        self._ensure_overlap()
+        return self._overlap_spec
 
     def overlap_meta(self) -> dict[str, Any]:
-        """Resolution / legend info for the sidebar. Forces the computation."""
-        self._overlap()
+        """Legend info for the sidebar. Forces the computation."""
+        self._ensure_overlap()
         return self._overlap_meta or {"available": False}
-
-    def _voxels(self) -> LayerSpec:
-        return LayerSpec(
-            id="voxels",
-            deck_type="ColumnLayer",
-            data=self.scene.voxels(),
-            props={
-                # diskResolution 4 + 45deg => square columns that read as voxels.
-                "diskResolution": 4,
-                "angle": 45,
-                "radius": 7,
-                "extruded": True,
-                "opacity": 0.85,
-                # getFillColor + getElevation come from the per-record accessors.
-            },
-        )
 
     def _rays(self) -> LayerSpec:
         return LayerSpec(

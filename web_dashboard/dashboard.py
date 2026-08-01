@@ -61,6 +61,9 @@ class Dashboard:
             # Resolution + palette of the overlap analysis, so the sidebar
             # legend always describes what was actually computed.
             "overlap": self.map.overlap_meta(),
+            # Grid cell size, live cell count, and colour ramp for the
+            # detection-voxels panel.
+            "voxels": self.map.voxels_meta(),
         }
 
     def cameras(self) -> list[dict[str, Any]]:

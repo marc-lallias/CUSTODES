@@ -36,6 +36,8 @@ const dynamicSpecs = new Map();
 let cameras = [];              // [{id, name, position:[lng,lat,alt], color}]
 let sceneCenter = null;        // last known scene centre, for "Fit scene"
 let sceneView = null;
+let voxelCellM = 10;           // detection-grid cell size, for the live-count note
+let overlapMaxCount = 4;       // overlap "N+" clamp, to recover count from value in tooltips
 let videoIndex = null;         // /api/videos response, once asked for
 const videoCards = new Map();  // camera id -> {marker, card, video}
 
@@ -88,16 +90,27 @@ function setBaseLayers(specs) {
 
 function redraw() {
   if (!overlay) return;
-  const specs = [...baseSpecs, ...dynamicSpecs.values()];
-  overlay.setProps({ layers: buildDeckLayers(specs) });
+  // Merge the two buckets, de-duplicating by layer id. A push-driven layer
+  // (e.g. live "voxels") can arrive both in the connect snapshot's base layers
+  // AND as a dynamic push; without this, deck.gl sees two layers with the same
+  // id. Dynamic wins, since it's the freshest.
+  const byId = new Map();
+  for (const spec of baseSpecs) byId.set(spec.id, spec);
+  for (const spec of dynamicSpecs.values()) byId.set(spec.id, spec);
+  overlay.setProps({ layers: buildDeckLayers([...byId.values()]) });
 }
 
 /* -------------------------- Picking (hover/click) ----------------------- */
 function describeHover({ object, layer }) {
   if (!object || !layer) return null;
   if (layer.id === "overlap") {
-    const n = object.count;
+    // Overlap value is coverage normalised to [0,1] (count / maxCount); recover
+    // the camera count for the tooltip.
+    const n = Math.round((object.value ?? 0) * (overlapMaxCount || 4));
     return { text: `${n} camera${n === 1 ? "" : "s"} cover this cell` };
+  }
+  if (layer.id === "voxels") {
+    return { text: `value ${(object.value ?? 0).toFixed(2)}` };
   }
   if (layer.id === "cameras" || layer.id === "cameras-dome") {
     return { text: `${object.name} — click to focus` };
@@ -248,6 +261,7 @@ function renderOverlapLegend(meta) {
     if (note) note.textContent = "This scene has no frustum volumes to analyse.";
     return;
   }
+  if (typeof meta.max_count === "number") overlapMaxCount = meta.max_count;
 
   box.innerHTML = "";
   meta.legend.forEach((step) => {
@@ -267,6 +281,42 @@ function renderOverlapLegend(meta) {
     const floor = meta.min_count > 1 ? ` · ${meta.min_count}+ only` : "";
     note.textContent =
       `cameras per ${cell} m cell · ${meta.voxels.toLocaleString()} cells${floor}`;
+  }
+}
+
+// Detection-voxels legend: a fixed low->high value scale (blue -> red), plus a
+// live cube count. The colours mirror value_color() in voxel_store.py.
+function renderVoxelsLegend(meta) {
+  const box = document.getElementById("voxels-legend");
+  const note = document.getElementById("voxels-note");
+  if (!box) return;
+
+  // Static value scale — only build it once.
+  if (box.childElementCount === 0) {
+    const stops = [
+      { label: "low", color: [40, 90, 200] },
+      { label: "", color: [40, 220, 180] },
+      { label: "", color: [230, 210, 60] },
+      { label: "high", color: [240, 70, 60] },
+    ];
+    stops.forEach((s) => {
+      const item = document.createElement("span");
+      item.className = "legend__item";
+      const sw = document.createElement("span");
+      sw.className = "legend__swatch";
+      sw.style.background = rgb(s.color);
+      const lb = document.createElement("span");
+      lb.textContent = s.label;
+      item.append(sw, lb);
+      box.appendChild(item);
+    });
+  }
+
+  if (note && meta && typeof meta.count === "number") {
+    const cell = meta.cell_m >= 1 ? Math.round(meta.cell_m) : meta.cell_m;
+    note.textContent = meta.count
+      ? `${meta.count.toLocaleString()} voxels · ${cell} m cubes`
+      : `no voxels · ${cell} m cubes`;
   }
 }
 
@@ -657,10 +707,12 @@ function applySnapshot(snap) {
   cameras = snap.cameras || [];
   sceneCenter = snap.center || sceneCenter;
   sceneView = snap.view || sceneView;
+  if (snap.voxels && typeof snap.voxels.cell_m === "number") voxelCellM = snap.voxels.cell_m;
   setBaseLayers(snap.layers);
   syncToggles(snap.state);
   syncSphereToggle(snap.sphere_running);
   renderOverlapLegend(snap.overlap);
+  renderVoxelsLegend(snap.voxels);
   renderCameraRows();
 }
 
@@ -679,6 +731,10 @@ function initSocket() {
 
   // A toggle happened (here or on another client).
   socket.on("layers_updated", (msg) => {
+    // "voxels" is push-driven: it lives in dynamicSpecs, not the base layers.
+    // When its toggle goes off, drop the pushed copy so it stops drawing (the
+    // base-layer list already omits it).
+    if (msg.state && msg.state.voxels === false) dynamicSpecs.delete("voxels");
     setBaseLayers(msg.layers);
     syncToggles(msg.state);
   });
@@ -716,11 +772,16 @@ function initSocket() {
   // A computed layer arrived from Python; upsert it and redraw.
   socket.on("dynamic_layer", (spec) => {
     dynamicSpecs.set(spec.id, spec);
+    // Keep the voxels panel's live count in step with what just arrived.
+    if (spec.id === "voxels") {
+      renderVoxelsLegend({ count: (spec.data || []).length, cell_m: voxelCellM });
+    }
     if (mapReady) redraw();
   });
   // A computed layer was retired.
   socket.on("remove_dynamic_layer", ({ id }) => {
     dynamicSpecs.delete(id);
+    if (id === "voxels") renderVoxelsLegend({ count: 0, cell_m: voxelCellM });
     if (mapReady) redraw();
   });
   // The shared sphere demo started/stopped somewhere; sync the toggle.

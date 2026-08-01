@@ -25,10 +25,14 @@ class LayerState:
     """Which layer categories are currently visible.
 
     Defaults are chosen so the first paint is informative but not cluttered:
-    frustums, voxels and cameras on; rays off (toggling rays on is a nice
-    demonstration that updates are live) and overlap off, since it is the one
-    layer with a real computation behind it and it reads best once you know
-    what you are looking for.
+    frustums and cameras on; rays off (toggling rays on is a nice demonstration
+    that updates are live) and overlap off, since it carries a real computation
+    and reads best once you know what you're looking for.
+
+    ``voxels`` is the *live detection* layer, streamed from the detection server
+    into the shared VoxelStore. It starts on so a running detector shows up
+    immediately; when no detections are flowing the store is empty and the layer
+    simply draws nothing, so leaving it on costs nothing.
     """
 
     frustums: bool = True
@@ -69,3 +73,13 @@ class LayerSpec:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "LayerSpec":
+        """Build from the plain-dict shape VoxelStore.to_layer_spec() returns."""
+        return cls(
+            id=d["id"],
+            deck_type=d["deck_type"],
+            data=d.get("data", []),
+            props=d.get("props", {}),
+        )

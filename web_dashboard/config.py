@@ -36,28 +36,22 @@ class Config:
     # --- Real-time push demo (server -> client sphere) ----------------
     SPHERE_HZ = float(os.environ.get("SPHERE_HZ", "10"))  # frames per second
 
-    # --- Frustum overlap analysis (frustum_overlap.py) ----------------
-    # Voxel edge length in metres. 0 = pick automatically so the result stays
-    # under OVERLAP_MAX_VOXELS. Set it explicitly (e.g. 100) if you want a
-    # fixed resolution regardless of scene size.
-    OVERLAP_CELL_M = float(os.environ.get("OVERLAP_CELL_M", "0"))
-    # Upper bound on voxels shipped to the browser. Higher = finer detail but a
-    # heavier socket payload; the cell size is doubled until it fits.
-    OVERLAP_MAX_VOXELS = int(os.environ.get("OVERLAP_MAX_VOXELS", "90000"))
-    # Lowest coverage count to draw. 2 (default) = only where frustums actually
-    # overlap. 1 also paints single-camera coverage, which is just "the inside
-    # of a frustum" — on a wide scene that is tens of thousands of voxels of
-    # haze that hides the overlaps you came to see. 0 additionally fills empty
-    # space (noisy; small scenes only).
+    # --- Voxels & frustum overlap -------------------------------------
+    # Cube edge length in metres. The scene's box is filled with cubes this big;
+    # the same size is used for the detection voxels and the overlap cubes.
+    VOXEL_CELL_M = float(os.environ.get("VOXEL_CELL_M", "10.0"))
+    # A detection voxel that isn't refreshed within this many seconds resets to
+    # 0 (disappears). Set 0 to keep voxels until explicitly cleared.
+    VOXEL_RESET_AFTER = float(os.environ.get("VOXEL_RESET_AFTER", "3.0"))
+    # Overlap: draw cubes seen by at least this many cameras (2 = actual
+    # overlaps). Counts at/above OVERLAP_MAX_COUNT share the top colour ("4+").
     OVERLAP_MIN_COUNT = int(os.environ.get("OVERLAP_MIN_COUNT", "2"))
-    # Counts at or above this share the top colour, i.e. "4+".
     OVERLAP_MAX_COUNT = int(os.environ.get("OVERLAP_MAX_COUNT", "4"))
-    # Altitude band to analyse, in metres. Z_MIN doubles as the ground cut.
-    # Leave Z_MAX empty for "as high as the frustums reach"; set both to a thin
-    # band (e.g. 0 and 20) to get a flat ground-coverage map instead of a volume.
-    OVERLAP_Z_MIN = float(os.environ.get("OVERLAP_Z_MIN", "0"))
-    _z_max = os.environ.get("OVERLAP_Z_MAX", "").strip()
-    OVERLAP_Z_MAX = float(_z_max) if _z_max else None
+    # Safety cap: if the overlap region would exceed this many cubes (a big
+    # scene at a small cell size), cubes are merged into larger blocks so the
+    # toggle stays fast and the payload stays sane. For a permanently finer or
+    # coarser look on a given scene, change VOXEL_CELL_M instead.
+    OVERLAP_MAX_CUBES = int(os.environ.get("OVERLAP_MAX_CUBES", "60000"))
 
     # --- Camera markers -----------------------------------------------
     # Radius of the 3D dome drawn at each camera, in metres. The flat marker

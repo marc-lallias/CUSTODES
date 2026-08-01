@@ -4,10 +4,15 @@ All the real-time behaviour lives here, in one place:
 
   client connects        -> server sends a full ``snapshot``
   client toggles a layer -> server updates state and broadcasts ``layers_updated``
+  detection server pushes -> server merges into the voxel store and, if the
+                             "Voxels" layer is on, broadcasts the fresh layer
 
 Broadcasting (rather than replying to just the sender) means several open
 dashboards stay in sync — a small touch that shows why WebSockets earn their
 place here over plain HTTP.
+
+The voxel store passed in here is the SAME instance the PyDeckMap draws from, so
+a detection update and a fresh page load can never disagree about the voxels.
 """
 
 from __future__ import annotations
@@ -18,11 +23,29 @@ from dashboard import Dashboard
 from models import LAYER_NAMES
 from realtime import SpherePusher
 from scene_json_source import JsonSceneSource
+from voxel_store import VoxelStore
 
 
 def register_socket_events(
-    socketio: SocketIO, dashboard: Dashboard, sphere: SpherePusher
+    socketio: SocketIO,
+    dashboard: Dashboard,
+    sphere: SpherePusher,
+    detection_store: VoxelStore,
 ) -> None:
+    """Wire every socket handler.
+
+    ``detection_store`` is the web-server's live voxel store; the detection
+    server streams deltas into it via the ``voxel_update`` event.
+    """
+
+    def _broadcast_voxels() -> None:
+        """Push the current detection voxels to clients, but only if the
+        "Voxels" layer is switched on — otherwise there's nothing to show and we
+        save the payload. Uses the ``dynamic_layer`` channel the browser already
+        upserts, so a live update never disturbs toggles or the camera."""
+        if dashboard.state.is_visible("voxels"):
+            socketio.emit("dynamic_layer", detection_store.to_layer_spec())
+
     @socketio.on("connect")
     def handle_connect() -> None:
         # Reply to this client only: hand it the whole scene to draw, plus the
@@ -31,6 +54,15 @@ def register_socket_events(
         snapshot = dashboard.snapshot()
         snapshot["sphere_running"] = sphere.running
         emit("snapshot", snapshot)
+
+        # The live-detection voxels are push-driven (not part of the snapshot's
+        # base layers), so hand this new client the current set directly if the
+        # layer is on. Without this, a client joining mid-stream would see no
+        # voxels until the detector happened to push its next frame.
+        if dashboard.state.is_visible("voxels"):
+            spec = dashboard.map.voxels_layer_spec()
+            if spec:
+                emit("dynamic_layer", spec)
 
     @socketio.on("toggle_layer")
     def handle_toggle(data: dict) -> None:
@@ -46,6 +78,24 @@ def register_socket_events(
             {"layers": layers, "state": dashboard.state.to_dict()},
             broadcast=True,
         )
+
+    # --- Live voxels from the detection server ---------------------------
+    @socketio.on("voxel_update")
+    def handle_voxel_update(data: dict) -> None:
+        """Voxels from the detection server: ``{"voxels": {"i,j,k": value, ...}}``.
+
+        Hand them to the store and, if the "Voxels" layer is on, broadcast the
+        redrawn cubes to every browser via the dynamic-layer channel.
+        """
+        voxels = (data or {}).get("voxels") or {}
+        detection_store.update(voxels)
+        _broadcast_voxels()
+
+    @socketio.on("clear_voxels")
+    def handle_clear_voxels() -> None:
+        detection_store.clear()
+        # Tell every client to drop the layer.
+        socketio.emit("remove_dynamic_layer", {"id": detection_store.layer_id})
 
     # --- Real-time push demo: start/stop the computed sphere -------------
     @socketio.on("start_sphere")
@@ -79,17 +129,3 @@ def register_socket_events(
             emit("scene_reloaded", snap, broadcast=True)
         except Exception as exc:  # noqa: BLE001
             emit("import_error", {"error": str(exc)})
-
-    # --- Future: video previews ------------------------------------------
-    # When you add per-camera video, this is where the "change folder" control
-    # lands. Sketch:
-    #
-    #   @socketio.on("set_video_folder")
-    #   def handle_set_video_folder(data):
-    #       folder = (data or {}).get("folder", "")
-    #       # validate against an allow-list / the mounted volume, then:
-    #       emit("video_folder_changed",
-    #            {"folder": folder, "cameras": dashboard.cameras()},
-    #            broadcast=True)
-    #
-    # The browser would then point each <video> at /videos/<folder>/<camera_id>.

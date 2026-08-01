@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scene Inspector</title>
+
+  <!-- Fonts: Space Grotesk (title), Inter (controls), JetBrains Mono (readouts) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- MapLibre base map -->
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}" />
+</head>
+<body>
+  <div class="app">
+    <!-- ============================ SIDEBAR ============================ -->
+    <aside class="sidebar">
+      <header class="sidebar__head">
+        <h1 class="brand">Scene Inspector</h1>
+        <p class="brand__sub">live deck.gl viewport</p>
+        <div id="status" class="status" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span class="status-text">connecting…</span>
+        </div>
+      </header>
+
+      <!-- Layer toggles. Each row's accent colour matches its colour on the
+           map, so the panel doubles as a legend. The data-layer attribute is
+           the only thing the JS needs to wire a toggle to the backend. -->
+      <section class="panel">
+        <h2 class="panel__title">Layers</h2>
+
+        <label class="toggle layer-frustums">
+          <input type="checkbox" data-layer="frustums" checked />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Frustums</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+
+        <label class="toggle layer-overlap">
+          <input type="checkbox" data-layer="overlap" />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Frustum overlap</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+        <!-- Filled in from the server snapshot so the swatches always show the
+             palette that was actually computed, not a copy that can drift. -->
+        <div id="overlap-legend" class="legend"></div>
+        <p id="overlap-note" class="panel__note"></p>
+
+        <label class="toggle layer-voxels">
+          <input type="checkbox" data-layer="voxels" checked />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Occupancy</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+        <!-- Live occupancy-probability voxels streamed from the detection
+             server. Legend is the probability ramp (0-100%); the note shows how
+             many cells are currently above threshold. -->
+        <div id="voxels-legend" class="legend"></div>
+        <p id="voxels-note" class="panel__note"></p>
+
+        <label class="toggle layer-rays">
+          <input type="checkbox" data-layer="rays" />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Rays</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+
+        <label class="toggle layer-cameras">
+          <input type="checkbox" data-layer="cameras" checked />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Cameras</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+      </section>
+
+      <!-- Environment: client-only MapLibre settings (no server round-trip).
+           Terrain adds hills/mountains; GeoServer overlays WMS imagery. -->
+      <section class="panel">
+        <h2 class="panel__title">Environment</h2>
+
+        <label class="toggle view-terrain">
+          <input type="checkbox" data-view="terrain" checked />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Terrain</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+
+        <label class="toggle view-geoserver">
+          <input type="checkbox" data-view="geoserver" />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">GeoServer imagery</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+      </section>
+
+      <!-- Compute: a layer computed in Python and pushed live over the socket.
+           This is the server -> client direction (see realtime.py). -->
+      <section class="panel">
+        <h2 class="panel__title">Compute</h2>
+        <label class="toggle action-sphere">
+          <input type="checkbox" data-action="sphere" />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Live sphere</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+        <p class="panel__note">server → client push, ~10 Hz</p>
+      </section>
+
+      <!-- NEW: Import panel for scene.json + cameras.json (or individual cam files) -->
+      <section class="panel">
+        <h2 class="panel__title">Import Data</h2>
+        <div style="display: grid; gap: 8px; padding: 0 6px 4px;">
+          <div>
+            <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:3px;">scene.json (optional)</label>
+            <input type="file" id="scene-json" accept=".json" style="width:100%; font-size:12px; color:var(--text);" />
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:3px;">cameras.json or individual camera_*.json (required, multi ok)</label>
+            <input type="file" id="cameras-json" accept=".json" multiple style="width:100%; font-size:12px; color:var(--text);" />
+          </div>
+          <button id="load-json-btn" style="margin-top:6px; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); font-family:'JetBrains Mono',monospace; font-size:12px; cursor:pointer;">Load into scene</button>
+          <div id="import-status" style="min-height:14px; font-size:10.5px; font-family:'JetBrains Mono',monospace; color:var(--muted);"></div>
+        </div>
+        <p class="panel__note">Replaces current scene. Frustums point to scene centre. Supports gps coords.</p>
+      </section>
+
+      <!-- Camera list. Rows come from the server snapshot (snapshot.cameras);
+           each one focuses the map, and plays its clip pinned to the camera on
+           the map if one is found in the video folder. -->
+      <section class="panel" id="camera-panel" hidden>
+        <h2 class="panel__title">Cameras</h2>
+        <div class="camera-actions">
+          <button id="fit-scene-btn" class="btn" type="button">Fit scene</button>
+          <button id="load-videos-btn" class="btn" type="button">Open video_source</button>
+        </div>
+        <p id="video-status" class="panel__note"></p>
+        <div id="camera-list" class="camera-list"></div>
+      </section>
+
+      <footer class="sidebar__foot">deck.gl · MapLibre · Socket.IO</footer>
+    </aside>
+
+    <!-- ============================== MAP ============================== -->
+    <main class="viewport">
+      <div id="map"></div>
+    </main>
+  </div>
+
+  <!-- Libraries (loaded by the browser, not the server) -->
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+
+  <!-- App scripts: deck_layers builds layers, dashboard wires sockets + UI -->
+  <script src="{{ url_for('static', filename='js/deck_layers.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>
