@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera hub console</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<header class="bar">
+  <div class="brand">
+    <span class="dot"></span>
+    <span>Camera hub</span>
+  </div>
+
+  <nav class="topmenu">
+    <button class="btn primary" id="btnNewScene">+ New scene</button>
+    <button class="btn" id="btnNewCamera">+ Add camera</button>
+    <span class="sep"></span>
+    <button class="btn" id="btnSyncRestart" title="Restart every mp4 feed so they all begin frame 0 at the same instant">⟲ Sync mp4 feeds</button>
+    <button class="btn" id="btnImport" title="Import camera_x.json descriptors from the cameras folder">Import descriptors</button>
+  </nav>
+
+  <div class="counters">
+    <div class="counter"><b id="cScenes">0</b> <span>scenes</span></div>
+    <div class="counter"><b id="cCameras">0</b> <span>cameras</span></div>
+    <div class="counter"><b id="cLive">0</b> <span>live</span></div>
+    <div class="counter"><span class="ws-state" id="wsState"></span> <span id="wsLabel">telemetry</span></div>
+  </div>
+
+  <div class="clock">
+    <div>
+      <span class="label">Hub time UTC</span>
+      <span class="value" id="clockIso">--:--:--</span>
+    </div>
+    <div class="epoch-block">
+      <span class="label">Epoch</span>
+      <span class="epoch" id="clockEpoch">0.000</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- ------------------------------ rail ------------------------------ -->
+  <aside>
+    <section>
+      <h3 class="section-title">Scenes</h3>
+      <div id="sceneTree"></div>
+      <div class="empty small hidden" id="noScenes">
+        No scenes yet. Press <b>+ New scene</b> and drag a square on the map to
+        mark the volume you want watched.
+      </div>
+    </section>
+
+    <section>
+      <h3 class="section-title">Consumer access</h3>
+      <div class="conn">
+        <div>websocket <b id="connWs">ws://localhost:8765</b></div>
+        <div style="margin-top:6px">send <b>{"op":"list"}</b> then <b>{"op":"subscribe","cameras":"*"}</b></div>
+      </div>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="btn small" id="btnCopyWs">Copy address</button>
+        <button class="btn small" id="btnCopySnippet">Copy Python snippet</button>
+      </div>
+      <div class="small muted" style="margin-top:8px" id="consumerList"></div>
+    </section>
+  </aside>
+
+  <!-- ------------------------------ main ------------------------------ -->
+  <main>
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Map</h2>
+        <div class="tabs">
+          <div class="tab active" data-mapmode="live">Interactive</div>
+          <div class="tab" data-mapmode="3d">Render 3D</div>
+          <div class="tab" data-mapmode="top">Render top</div>
+          <div class="tab" data-mapmode="flat">Render flat</div>
+        </div>
+        <div class="spacer"></div>
+        <label class="check small"><input type="checkbox" id="chkCones" checked> FOV cones</label>
+        <button class="btn small" id="btnMapRefresh">Redraw</button>
+        <button class="btn small" id="btnScene3D" title="Interactive 3D scene (slow, opens a new tab)">Open 3D</button>
+        <button class="btn small" id="btnMapDownload">PNG</button>
+      </div>
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div class="draw-banner hidden" id="drawBanner">
+          <b>Drag a square on the map</b> to mark the scene footprint — it becomes a cube.
+          <button class="btn small" id="btnDrawManual">Enter coordinates instead</button>
+      <button class="btn small" id="btnCancelDraw">Cancel</button>
+        </div>
+      </div>
+      <img id="staticMap" class="hidden" alt="Rendered map of the scenes and camera view directions">
+      <div class="map-warning hidden" id="mapWarning"></div>
+    </div>
+
+    <div class="panel-head standalone">
+      <h2>Live feeds</h2>
+      <div class="spacer"></div>
+      <span class="small muted" id="syncNote"></span>
+      <button class="btn small" id="btnPauseAll">Pause all</button>
+      <button class="btn small" id="btnDensity">Larger tiles</button>
+    </div>
+
+    <div id="feedArea"></div>
+    <div class="empty hidden" id="emptyState">
+      No cameras yet. Create a scene, then add a camera to it.
+    </div>
+  </main>
+</div>
+
+<!-- ---------------------------- scene dialog ---------------------------- -->
+<div class="modal hidden" id="sceneModal">
+  <div class="modal-card">
+    <h3 id="sceneModalTitle">New scene</h3>
+    <p class="small muted" id="sceneModalHint"></p>
+    <div class="field">
+      <label for="sceneName">Name</label>
+      <input type="text" id="sceneName" placeholder="North approach" autocomplete="off">
+    </div>
+    <div class="row2" id="sceneOriginFields">
+      <div class="field">
+        <label for="sceneLat">Centre latitude</label>
+        <input type="number" id="sceneLat" step="0.00001" placeholder="47.90000">
+      </div>
+      <div class="field">
+        <label for="sceneLon">Centre longitude</label>
+        <input type="number" id="sceneLon" step="0.00001" placeholder="1.90000">
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label for="sceneSize">Cube edge (m)</label>
+        <input type="number" id="sceneSize" min="10" step="10">
+      </div>
+      <div class="field">
+        <label for="sceneAlt">Ground altitude (m)</label>
+        <input type="number" id="sceneAlt" step="1" value="0">
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label for="sceneCenterZ">Cube centre height (m)</label>
+        <input type="number" id="sceneCenterZ" step="10">
+      </div>
+      <div class="field">
+        <label for="sceneColour">Colour</label>
+        <input type="color" id="sceneColour" value="#ffb02e">
+      </div>
+    </div>
+    <p class="small muted">
+      Centre height defaults to half the edge, which sits the cube on the ground.
+      Only cubes are supported, so a rectangle is squared off using its longer side.
+    </p>
+    <div class="btn-row end">
+      <button class="btn" id="btnSceneCancel">Cancel</button>
+      <button class="btn primary" id="btnSceneSave">Create scene</button>
+    </div>
+  </div>
+</div>
+
+<!-- ---------------------------- camera dialog --------------------------- -->
+<div class="modal hidden" id="camModal">
+  <div class="modal-card wide">
+    <h3 id="camModalTitle">Add a camera</h3>
+    <div class="row2">
+      <div class="field">
+        <label for="camScene">Scene</label>
+        <select id="camScene"></select>
+      </div>
+      <div class="field">
+        <label for="camId">Camera id</label>
+        <input type="text" id="camId" placeholder="pi_roof_north" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="tabs" style="margin-bottom:10px">
+      <div class="tab active" data-camkind="remote">Live (Raspberry Pi)</div>
+      <div class="tab" data-camkind="file">Recorded (mp4)</div>
+    </div>
+
+    <div id="camRemoteFields">
+      <div class="field">
+        <label for="camUrl">Node address</label>
+        <input type="text" id="camUrl" placeholder="ws://192.168.1.42:8000" autocomplete="off">
+      </div>
+    </div>
+    <div id="camFileFields" class="hidden">
+      <div class="field">
+        <label for="camVideo">Video file</label>
+        <select id="camVideo"></select>
+      </div>
+    </div>
+
+    <div class="row3">
+      <div class="field">
+        <label for="camFps">Frames / s</label>
+        <input type="number" id="camFps" placeholder="10" min="1" max="60">
+      </div>
+      <div class="field">
+        <label for="camQuality">JPEG quality</label>
+        <input type="number" id="camQuality" placeholder="80" min="10" max="95" step="5">
+      </div>
+      <div class="field">
+        <label for="camFov">Horizontal FOV (°)</label>
+        <input type="number" id="camFov" value="60" min="1" max="179" step="1">
+      </div>
+    </div>
+
+    <h4 class="sub">Placement inside the scene</h4>
+    <p class="small muted">
+      Position is metres from the scene origin: east, north, up.
+      Use <b>Pick on map</b> to click the spot instead.
+    </p>
+    <div class="row3">
+      <div class="field">
+        <label for="camE">East (m)</label>
+        <input type="number" id="camE" value="0" step="10">
+      </div>
+      <div class="field">
+        <label for="camN">North (m)</label>
+        <input type="number" id="camN" value="0" step="10">
+      </div>
+      <div class="field">
+        <label for="camU">Up (m)</label>
+        <input type="number" id="camU" value="0" step="1">
+      </div>
+    </div>
+    <div class="row3">
+      <div class="field">
+        <label for="camAz">Bearing (° from north)</label>
+        <input type="number" id="camAz" value="0" min="0" max="360" step="1">
+      </div>
+      <div class="field">
+        <label for="camEl">Elevation (° up)</label>
+        <input type="number" id="camEl" value="0" min="-90" max="90" step="1">
+      </div>
+      <div class="field">
+        <label for="camRange">Draw range (m)</label>
+        <input type="number" id="camRange" placeholder="scene sized" step="50">
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn small" id="btnPickPos">Pick position on map</button>
+      <button class="btn small" id="btnPickAim">Pick aim point on map</button>
+    </div>
+
+    <div class="btn-row end" style="margin-top:14px">
+      <button class="btn" id="btnCamCancel">Cancel</button>
+      <button class="btn primary" id="btnCamSave">Add camera</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>window.HUB_SETTINGS = {{ settings | tojson }};</script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

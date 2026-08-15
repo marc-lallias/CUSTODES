@@ -1,0 +1,56 @@
+{
+  "_comment": [
+    "Template for a scene descriptor. Copy this to cameras/<name>.json and edit.",
+    "Files whose name starts with _ are ignored by the importer, so this one",
+    "stays here as a reference. Press 'Import descriptors' in the console, or",
+    "restart the hub, to pick up new files.",
+    "",
+    "A scene is a CUBE of watched space anchored to a GPS position.",
+    "  coords.origin  [latitude, longitude, altitude_m] of the local frame's",
+    "                 origin. Axes are x=East, y=North, z=Up, in metres.",
+    "  center         centre of the cube, in that frame",
+    "  size           edge length of the cube, metres (cubes only, not boxes)",
+    "",
+    "The 'cameras' list is optional. Leave it out and one camera is assumed at",
+    "the origin looking at the centre of the cube, which is what the older",
+    "one-file-per-camera descriptors meant. Camera names only have to be",
+    "unique inside their own scene."
+  ],
+
+  "name": "North approach",
+  "colour": "#ffb02e",
+
+  "center": [0.0, 0.0, 2000.0],
+  "size": 4000.0,
+  "coords": {
+    "mode": "gps",
+    "origin": [47.9, 1.9, 100.0]
+  },
+
+  "cameras": [
+    {
+      "camera_id": "zenith",
+      "kind": "file",
+      "video": "camera_1.mp4",
+      "position": [0.0, 0.0, 0.0],
+      "look_at": [0.0, 0.0, 2000.0],
+      "fov_degrees": 60.0,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "camera_id": "north_east",
+      "kind": "remote",
+      "url": "ws://192.168.1.42:8000",
+      "fps": 10,
+      "quality": 80,
+      "position": [-600.0, -400.0, 8.0],
+      "azimuth_deg": 45.0,
+      "elevation_deg": 70.0,
+      "fov_degrees": 78.0,
+      "range_m": 3000.0,
+      "width": 1280,
+      "height": 720
+    }
+  ]
+}

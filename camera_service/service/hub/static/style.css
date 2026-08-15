@@ -1,0 +1,710 @@
+/* Camera hub console.
+   Visual reference: an aviation instrument panel. Amber means a live signal,
+   cyan means a view axis or a selection, red means a fault. Everything that is
+   a measurement is set in mono; everything that is a label is set in sans. */
+
+:root {
+  --ink: #0b0f16;
+  --panel: #141b26;
+  --panel-2: #1b2432;
+  --line: #243044;
+  --line-soft: #1b2431;
+  --text: #d7e2f0;
+  --muted: #7488a3;
+  --dim: #4d5f78;
+  --signal: #ffb02e;
+  --axis: #4dd0e1;
+  --fault: #ff5a5f;
+  --ok: #6ee7a0;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  --rail: 320px;
+
+  /* Leaflet stacks its own layers up to 1000 (.leaflet-top/.leaflet-bottom for
+     controls, 400-700 for panes), so anything of ours that must sit over the
+     map has to clear that. Guessing small numbers is what put the map in front
+     of the dialogs. */
+  --z-map-max: 1000;   /* Leaflet's ceiling, for reference */
+  --z-header: 1100;
+  --z-map-overlay: 1200;
+  --z-modal: 2000;
+  --z-toast: 3000;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+
+/* ------------------------------- header -------------------------------- */
+header.bar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 18px;
+  height: 56px;
+  background: linear-gradient(180deg, #121a27, #0d131d);
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: var(--z-header);
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.brand .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 10px var(--signal);
+  align-self: center;
+}
+
+.brand small {
+  color: var(--dim);
+  font-weight: 400;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The hub clock: this service is about real life timestamps, so the time is
+   stated once, big, at the top, and everything else is measured against it. */
+.clock {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.clock .label {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+  display: block;
+}
+
+.clock .value { font-family: var(--mono); font-size: 15px; color: var(--signal); }
+.clock .epoch { font-family: var(--mono); font-size: 15px; color: var(--muted); }
+
+.counters { display: flex; gap: 14px; }
+
+.counter {
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #0f151f;
+}
+
+.counter b { color: var(--text); font-weight: 600; }
+.counter span { color: var(--dim); }
+
+/* ------------------------------- layout -------------------------------- */
+.layout { display: grid; grid-template-columns: var(--rail) 1fr; min-height: calc(100vh - 56px); }
+
+aside {
+  border-right: 1px solid var(--line);
+  background: #0e141d;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+  max-height: calc(100vh - 56px);
+  position: sticky;
+  top: 56px;
+}
+
+main { padding: 16px 18px 60px; min-width: 0; }
+
+.section-title {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin: 0 0 9px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line-soft);
+}
+
+/* ----------------------------- camera list ----------------------------- */
+.cam-list { display: flex; flex-direction: column; gap: 6px; }
+
+.cam-item {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--dim);
+  border-radius: 5px;
+  background: var(--panel);
+  padding: 9px 10px;
+  cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+
+.cam-item:hover { background: var(--panel-2); }
+.cam-item.selected { border-color: var(--axis); background: #16222c; }
+.cam-item.live { border-left-color: var(--signal); }
+.cam-item.error, .cam-item.reconnecting { border-left-color: var(--fault); }
+
+.cam-item .row1 { display: flex; align-items: center; gap: 8px; }
+.cam-item .id { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+.cam-item .kind {
+  margin-left: auto;
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.cam-item .row2 {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 4px;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pill {
+  display: inline-block;
+  font-size: 10px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+}
+.pill.live { color: var(--signal); }
+.pill.error, .pill.reconnecting { color: var(--fault); }
+.pill.stopped, .pill.starting { color: var(--dim); }
+
+/* ------------------------------- forms --------------------------------- */
+.field { margin-bottom: 9px; }
+.field label {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+input[type=text], input[type=number], textarea, select {
+  width: 100%;
+  background: #0a0f17;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 7px 9px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: var(--axis);
+  box-shadow: 0 0 0 2px rgba(77, 208, 225, .14);
+}
+
+textarea { resize: vertical; min-height: 108px; line-height: 1.45; }
+
+.btn {
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 7px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: border-color .12s, background .12s;
+}
+.btn:hover { border-color: var(--muted); background: #212c3c; }
+.btn:focus-visible { outline: 2px solid var(--axis); outline-offset: 2px; }
+.btn.primary { background: #2a2110; border-color: var(--signal); color: var(--signal); }
+.btn.primary:hover { background: #382c14; }
+.btn.danger { border-color: #5a2b2d; color: var(--fault); background: #23151a; }
+.btn.danger:hover { background: #2e1a1f; }
+.btn.small { padding: 4px 8px; font-size: 11px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.tabs { display: flex; gap: 4px; }
+.tab {
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #0f151f;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.tab.active { color: var(--signal); border-color: var(--signal); background: #221a0d; }
+
+/* -------------------------------- map ---------------------------------- */
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #101823;
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.panel-head .spacer { flex: 1; }
+
+#map { height: 460px; width: 100%; background: #0a0f17; }
+#staticMap { display: block; width: 100%; background: #0a0f17; }
+.hidden { display: none !important; }
+
+/* leaflet dark-ish integration */
+.leaflet-container { background: #0a0f17; font-family: var(--sans); }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.leaflet-popup-content { margin: 10px 12px; font-size: 12px; }
+.leaflet-popup-content img { width: 220px; border-radius: 4px; border: 1px solid var(--line); }
+.leaflet-bar a { background: var(--panel-2); color: var(--text); border-color: var(--line); }
+.leaflet-bar a:hover { background: #26313f; }
+
+.cam-marker {
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  border: 3px solid #0b0f16;
+  box-shadow: 0 0 0 2px currentColor, 0 0 14px currentColor;
+}
+
+/* ------------------------------- feeds ---------------------------------- */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+}
+.grid.wide { grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); }
+
+.feed {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.feed.selected { border-color: var(--axis); }
+
+.feed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: #101823;
+}
+.feed-head .id { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+.feed-head .spacer { flex: 1; }
+
+.feed-video { position: relative; background: #05080d; aspect-ratio: 16 / 9; }
+.feed-video img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.feed-video .placeholder {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--dim); font-family: var(--mono); font-size: 12px;
+  text-align: center; padding: 12px;
+}
+
+/* THE TIMEBASE STRIP: the reason this service exists is that every frame
+   carries a trustworthy real life timestamp, so every feed states it. */
+.timebase {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 7px 10px;
+  background: #0a0f17;
+  border-top: 1px solid var(--line-soft);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  line-height: 1.55;
+}
+.timebase dt { color: var(--dim); }
+.timebase dd { margin: 0; color: var(--text); }
+.timebase dd.iso { color: var(--signal); }
+.timebase dd.stale { color: var(--fault); }
+.timebase .src-sensor_corrected { color: var(--ok); }
+.timebase .src-sensor { color: var(--axis); }
+.timebase .src-playback { color: var(--muted); }
+.timebase .src-receive { color: var(--fault); }
+
+.geo-line {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  padding: 6px 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+/* ------------------------------- misc ---------------------------------- */
+.toast-wrap {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: var(--z-toast);
+}
+.toast {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--signal);
+  background: var(--panel-2);
+  padding: 9px 13px;
+  border-radius: 5px;
+  font-size: 12px;
+  max-width: 380px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .5);
+  animation: slide .18s ease-out;
+}
+.toast.error { border-left-color: var(--fault); }
+.toast.ok { border-left-color: var(--ok); }
+@keyframes slide { from { transform: translateX(14px); opacity: 0; } }
+
+.empty {
+  border: 1px dashed var(--line);
+  border-radius: 7px;
+  padding: 30px 22px;
+  text-align: center;
+  color: var(--muted);
+}
+.empty code { color: var(--signal); font-family: var(--mono); }
+
+.mono { font-family: var(--mono); }
+.muted { color: var(--muted); }
+.small { font-size: 11px; }
+
+.conn {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #0a0f17;
+  color: var(--muted);
+  word-break: break-all;
+}
+.conn b { color: var(--axis); font-weight: 500; }
+
+.ws-state { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+.ws-state.up { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.ws-state.down { background: var(--fault); }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  aside { position: static; max-height: none; border-right: none; border-bottom: 1px solid var(--line); }
+  .epoch-block, .counters { display: none; }
+  .panel-head { flex-wrap: wrap; row-gap: 8px; }
+  .panel-head .spacer { flex-basis: 100%; height: 0; }
+  header.bar { gap: 12px; padding: 0 12px; }
+  main { padding: 12px 12px 48px; }
+  .grid, .grid.wide { grid-template-columns: 1fr; }
+  #map { height: 340px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+
+/* ===================== scenes, modals, drawing ========================== */
+
+.topmenu { display: flex; align-items: center; gap: 6px; }
+.topmenu .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+
+.check { display: flex; align-items: center; gap: 5px; color: var(--muted); cursor: pointer; }
+.check input { accent-color: var(--signal); }
+
+.panel-head.standalone {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  margin-bottom: 12px;
+}
+
+/* ------------------------------ scene tree ------------------------------ */
+/* A scene is framed in its own colour on all four sides, with the header
+   washed in the same hue, so which scene a camera belongs to is readable at a
+   glance instead of from a 3px edge. */
+.scene-group {
+  border: 2px solid var(--scene, var(--dim));
+  border-radius: 8px;
+  background: var(--panel);
+  margin-bottom: 12px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--scene, #000) 22%, transparent),
+              0 2px 10px rgba(0, 0, 0, .35);
+}
+.scene-group.selected {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--scene, #fff) 55%, transparent),
+              0 4px 16px rgba(0, 0, 0, .5);
+}
+
+.scene-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--scene, #1b2432) 16%, #101823);
+  border-bottom: 1px solid color-mix(in srgb, var(--scene, #000) 30%, transparent);
+}
+.scene-head:hover { background: color-mix(in srgb, var(--scene, #1b2432) 26%, #101823); }
+.scene-head .name { color: var(--scene, var(--text)); }
+
+.scene-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px 9px;
+  background: #0c121b;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.swatch {
+  width: 11px; height: 11px;
+  border-radius: 3px;
+  background: var(--scene, var(--dim));
+  box-shadow: 0 0 9px var(--scene, transparent);
+  flex: none;
+}
+
+.scene-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.scene-title .name { font-weight: 600; font-size: 13px; }
+.scene-title .meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+
+.scene-cams { padding: 7px; display: flex; flex-direction: column; gap: 5px; }
+.scene-cams .cam-item {
+  border-left-width: 3px;
+  border-left-color: var(--scene, var(--dim));
+  background: #0e141d;
+}
+.scene-cams .cam-item.selected {
+  border-color: var(--scene, var(--axis));
+  background: color-mix(in srgb, var(--scene, #16202c) 12%, #16202c);
+}
+
+.node-badge {
+  color: var(--ok);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 9.5px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.btn.tiny { padding: 3px 8px; font-size: 11px; }
+.btn.ghost { border-style: dashed; color: var(--muted); width: 100%; }
+
+/* ------------------------------ pop menu -------------------------------- */
+.popmenu {
+  position: fixed;
+  z-index: var(--z-modal);
+  min-width: 200px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .55);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+.popitem {
+  background: none;
+  border: 0;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.popitem:hover { background: #26313f; }
+.popitem.danger { color: var(--fault); }
+
+/* -------------------------------- feeds --------------------------------- */
+.feed-block { margin-bottom: 22px; }
+.feed-block-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.feed-block-head h3 { margin: 0; font-size: 13px; font-weight: 650; }
+.feed-block-head .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-left: auto; }
+.feed-block .feed { border: 1px solid color-mix(in srgb, var(--scene, var(--line)) 45%, var(--line)); }
+.feed-block .feed.selected { border-color: var(--scene, var(--axis)); }
+.feed-block .feed-head {
+  background: color-mix(in srgb, var(--scene, #101823) 12%, #101823);
+}
+.feed-block-head h3 { color: var(--scene, var(--text)); }
+
+/* paused feeds should look paused, not merely stalled */
+.feed.paused .feed-video::after {
+  content: "PAUSED";
+  position: absolute;
+  top: 8px; left: 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .12em;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgba(13, 17, 23, .85);
+  color: var(--signal);
+  border: 1px solid var(--signal);
+}
+.feed.paused .feed-video img { opacity: .72; }
+
+.feed-state { margin-left: 2px; }
+.feed-head .swatch { width: 8px; height: 8px; border-radius: 50%; }
+
+/* --------------------------------- map ---------------------------------- */
+.map-wrap { position: relative; }
+#map.drawing { cursor: crosshair; }
+#map.picking { cursor: crosshair; }
+
+.draw-banner {
+  position: absolute;
+  top: 12px; left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-map-overlay);
+  background: rgba(13, 17, 23, .93);
+  border: 1px solid var(--axis);
+  border-radius: 6px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .5);
+}
+
+.cam-marker.active { box-shadow: 0 0 0 2px #fff, 0 0 14px currentColor; }
+
+/* -------------------------------- modals -------------------------------- */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: rgba(6, 9, 14, .72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+.modal-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 20px 22px;
+  width: 100%;
+  max-width: 430px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .6);
+}
+.modal-card.wide { max-width: 620px; }
+.modal-card h3 { margin: 0 0 4px; font-size: 15px; }
+.modal-card h4.sub {
+  margin: 16px 0 6px;
+  font-size: 10.5px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.modal-card p { margin: 0 0 12px; }
+
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.btn-row.end { justify-content: flex-end; }
+
+input[type=color] {
+  width: 100%;
+  height: 33px;
+  padding: 2px;
+  background: #0a0f17;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+select option { background: var(--panel-2); }
+input:disabled, select:disabled { opacity: .5; cursor: not-allowed; }
+
+@media (max-width: 900px) {
+  .topmenu { order: 3; flex-basis: 100%; overflow-x: auto; }
+  header.bar { height: auto; flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  .row2, .row3 { grid-template-columns: 1fr; }
+  .modal-card { padding: 16px; }
+}
+
+/* Tile server trouble: the rendered views would otherwise just look empty. */
+.map-warning {
+  padding: 8px 12px;
+  border-top: 1px solid var(--fault);
+  background: #23151a;
+  color: var(--fault);
+  font-size: 11.5px;
+  font-family: var(--mono);
+}
+
+/* Leaflet paints into panes that ignore our stacking unless the map itself is
+   taken out of the running order. With a dialog open the map is pushed behind
+   it outright, rather than relying on every Leaflet layer respecting z-index. */
+body.modal-open #map,
+body.modal-open .leaflet-container {
+  z-index: 0 !important;
+}
+body.modal-open .leaflet-top,
+body.modal-open .leaflet-bottom,
+body.modal-open .leaflet-control-container {
+  display: none;
+}

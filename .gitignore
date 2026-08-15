@@ -7,3 +7,4 @@ camera_json
 *.venv*
 *doc_source*
 *video_source*
+*state*
