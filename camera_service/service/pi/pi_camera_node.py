@@ -16,8 +16,8 @@ Protocol (mirror of the hub side):
                    {"op":"set","fps":5,"quality":70}
   node -> client   {"op":"hello", ...device info..., "config": {...}}
                    {"op":"time_sync_reply","t1":..,"t2":..,"t3":..}
-                   {"op":"config","position":[e,n,u],"azimuth_deg":..,
-                    "elevation_deg":..,"fov_degrees":..,"gps":[lat,lon,alt]}
+                   {"op":"config","gps_camera_position":[lat,lon,alt],
+                    "azimuth":..,"elevation":..,"fov_degrees":..,"distance":..}
                    binary frames: 4 byte header length, JSON header, JPEG
 
 The config is read from --config-file (JSON) and re-read whenever the file
@@ -345,17 +345,30 @@ class Grabber:
 
         out = dict(self._config)
         for key, value in (
-            ("position", self.args.position),
-            ("azimuth_deg", self.args.azimuth),
-            ("elevation_deg", self.args.elevation),
+            ("gps_camera_position", self.args.gps),
+            ("azimuth", self.args.azimuth),
+            ("elevation", self.args.elevation),
             ("fov_degrees", self.args.fov),
-            ("gps", self.args.gps),
+            ("distance", self.args.distance),
         ):
             if value is not None and key not in out:
                 out[key] = value
         if self.capture is not None:
             out.setdefault("width", self.args.max_width or self.args.width)
             out.setdefault("height", self.args.height)
+
+        # A camera is placed by GPS. An older config giving a local east/north
+        # offset has no meaning without knowing which scene it belongs to, and
+        # the hub would drop it without a word, so say so here where the file
+        # actually is.
+        if "position" in out and not any(
+            k in out for k in ("gps_camera_position", "gps", "camera_position", "lat")
+        ):
+            log.warning(
+                "config has 'position' (local east/north) but no GPS. Cameras are "
+                "placed by GPS now: use \"gps_camera_position\": [lat, lon, alt]. "
+                "The hub will ignore this pose."
+            )
         return out
 
     def info(self) -> dict:
@@ -442,7 +455,12 @@ async def serve(args) -> None:
     async with websockets.serve(
         handler, args.host, args.port, ping_interval=20, ping_timeout=20, max_size=2**23
     ):
+        # 0.0.0.0 means "every interface", which is not an address anything
+        # can connect TO. Print the ones that are, so there is no guessing
+        # about what to hand the hub.
         log.info("camera node %s listening on ws://%s:%d", args.camera_id, args.host, args.port)
+        for label, url in _reachable_urls(args.port):
+            log.info("  give the hub:  %-34s %s", url, label)
         try:
             await asyncio.Future()
         finally:
@@ -470,9 +488,10 @@ def parse_args(argv=None):
     p.add_argument("--elevation", type=float, default=_envf("ELEVATION"),
                    help="degrees above the horizon")
     p.add_argument("--fov", type=float, default=_envf("FOV"), help="horizontal field of view, degrees")
-    p.add_argument("--position", default=env("POSITION"),
-                   help="east,north,up in metres inside the scene, e.g. '120,-40,8'")
-    p.add_argument("--gps", default=env("GPS"), help="lat,lon,alt of this camera")
+    p.add_argument("--gps", default=env("GPS"),
+                   help="where this camera is: 'lat,lon,alt', e.g. '47.9012,1.9034,118'")
+    p.add_argument("--distance", type=float, default=_envf("DISTANCE"),
+                   help="how far to draw its coverage on the map, metres")
     p.add_argument(
         "--always-capture",
         action="store_true",
@@ -480,9 +499,29 @@ def parse_args(argv=None):
         help="keep capturing even with no client connected",
     )
     args = p.parse_args(argv)
-    args.position = _triple(args.position)
     args.gps = _triple(args.gps)
     return args
+
+
+def _reachable_urls(port: int) -> list[tuple[str, str]]:
+    """Addresses the hub could actually use to reach this node."""
+    urls = [("same machine as the hub", f"ws://localhost:{port}")]
+    try:
+        # No traffic is sent; this just asks the routing table which local
+        # address would be used to reach the outside world.
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("192.0.2.1", 9))  # reserved, never routed
+            urls.append(("hub elsewhere on the network", f"ws://{probe.getsockname()[0]}:{port}"))
+        finally:
+            probe.close()
+    except OSError:
+        pass
+    if os.path.exists("/.dockerenv"):
+        urls.append(
+            ("hub in another container", f"ws://{socket.gethostname()}:{port}  (compose service name)")
+        )
+    return urls
 
 
 def _envf(name: str) -> float | None:

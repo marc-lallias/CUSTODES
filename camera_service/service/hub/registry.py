@@ -247,33 +247,41 @@ class CameraRegistry:
             return
 
         pose = {k: config[k] for k in
-                ("position", "look_at", "azimuth_deg", "elevation_deg", "fov_degrees", "width", "height")
+                ("gps", "gps_camera_position", "camera_position", "look_at_offset",
+                 "azimuth", "azimuth_deg", "elevation", "elevation_deg",
+                 "fov", "fov_degrees", "distance", "range_m", "width", "height")
                 if k in config}
 
-        gps = config.get("gps")
-        origin = ((config.get("coords") or {}).get("origin")) if isinstance(config.get("coords"), dict) else None
-        fix = gps or origin
-        if fix and not pose.get("position"):
-            # A node that reports where it stands is placed by converting into
-            # its scene's frame, so nobody has to do the arithmetic by hand.
-            try:
-                lat, lon, *rest = list(fix) + [None]
-                alt = float(rest[0]) if rest and rest[0] is not None else None
-                pose["position"] = list(scene.latlon_to_world(float(lat), float(lon), alt))
-            except (TypeError, ValueError):
-                pass
+        # The descriptor shape puts the node's own position in coords.origin.
+        coords = config.get("coords")
+        if isinstance(coords, dict) and coords.get("origin") and not any(
+            k in pose for k in ("gps", "gps_camera_position", "camera_position")
+        ):
+            pose["gps"] = list(coords["origin"])
 
-        if config.get("center") is not None and "look_at" not in pose and "azimuth_deg" not in pose:
-            # descriptor shape: center is the aim point in the node's own frame,
-            # so it is relative to where the node stands, not to the scene origin
+        # ...and what it looks at in center, as an offset from itself.
+        if config.get("center") is not None and not any(
+            k in pose for k in ("look_at_offset", "azimuth", "azimuth_deg")
+        ):
             try:
-                cx, cy, cz = (float(v) for v in list(config["center"])[:3])
-                px, py, pz = pose.get("position", spec.position)
-                pose["look_at"] = [px + cx, py + cy, pz + cz]
+                pose["look_at_offset"] = [float(v) for v in list(config["center"])[:3]]
             except (TypeError, ValueError):
                 pass
 
         if not pose:
+            # An older node reporting a local east/north offset: meaningless
+            # without a scene, and dropping it in silence looks like the poll
+            # is broken. Say it once, not on every poll.
+            if "position" in config and not getattr(self, "_warned_enu", set()) & {uid}:
+                if not hasattr(self, "_warned_enu"):
+                    self._warned_enu = set()
+                self._warned_enu.add(uid)
+                log.warning(
+                    "camera %s reports 'position' (local east/north) but no GPS; "
+                    "cameras are placed by GPS now. Update the node's config file to "
+                    "\"gps_camera_position\": [lat, lon, alt]. Ignoring this pose.",
+                    spec.camera_id,
+                )
             return
         try:
             changed = self.store.apply_node_pose(uid, pose)

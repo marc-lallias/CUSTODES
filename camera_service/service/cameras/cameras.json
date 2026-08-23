@@ -1,35 +1,74 @@
 {
-  "name": "My scene",
-  "center": [0.0, 0.0, 2000.0],
-  "size": 7000.0,
+  "_comment": [
+    "Template for a scene descriptor. Copy this to cameras/<name>.json and edit.",
+    "Files whose name starts with _ are ignored by the importer, so this one",
+    "stays here as a reference. Press 'Import descriptors' in the console, or",
+    "restart the hub, to pick up new files.",
+    "",
+    "A scene is a CUBE of watched space anchored to a GPS position.",
+    "  coords.origin  [latitude, longitude, altitude_m] of the local frame's",
+    "                 origin, used for the cube's geometry.",
+    "  center         centre of the cube, metres east/north/up from that origin",
+    "  size           edge length of the cube, metres (cubes only, not boxes)",
+    "",
+    "CAMERAS ARE POSITIONED BY GPS. Give gps_camera_position (or gps) as",
+    "[latitude, longitude, altitude_m]; that is what gets stored, so a camera",
+    "keeps its real position if the scene is later moved or resized.",
+    "",
+    "azimuth   bearing in degrees clockwise from north (0 = north, 90 = east)",
+    "elevation degrees above the horizon (90 = straight up)",
+    "distance  how far to draw the coverage shape, metres",
+    "",
+    "Camera names only have to be unique inside their own scene."
+  ],
+  "name": "North approach",
+  "colour": "#ffb02e",
+  "center": [
+    0.0,
+    0.0,
+    2000.0
+  ],
+  "size": 4000.0,
   "coords": {
     "mode": "gps",
-    "origin": [47.882, 1.9, 100.0]
+    "origin": [
+      47.9,
+      1.9,
+      100.0
+    ]
   },
   "cameras": [
     {
       "camera_id": "zenith",
       "kind": "file",
-      "video": "camera_0.mp4",
-      "position": [-2370.0, 0.0, 0.0],
-      "azimuth_deg": 0.0,
-      "elevation_deg": 30.0,
-      "fov_degrees": 90.0,
-      "width": 640,
-      "height": 480,
-      "range_m": 7000
+      "video": "camera_1.mp4",
+      "gps_camera_position": [
+        47.9,
+        1.89,
+        100.0
+      ],
+      "azimuth": 0.0,
+      "elevation": 40.0,
+      "fov_degrees": 60.0,
+      "width": 1280,
+      "height": 720,
+      "distance": 2000
     },
     {
       "camera_id": "north_east",
       "kind": "file",
-      "video": "camera_1.mp4",
-      "position": [2370.0, 0.0, 0.0],
-      "azimuth_deg": 180.0,
-      "elevation_deg": 30.0,
+      "video": "camera_2.mp4",
+      "gps_camera_position": [
+        47.9,
+        1.91,
+        100.0
+      ],
+      "azimuth": 45.0,
+      "elevation": 30.0,
       "fov_degrees": 90.0,
-      "width": 640,
-      "height": 480,
-      "range_m": 4000
+      "width": 1280,
+      "height": 720,
+      "distance": 2000
     }
   ]
 }

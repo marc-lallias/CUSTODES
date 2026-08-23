@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
+from geo import enu_to_latlon
 from model import CameraSpec, Scene, new_id, scene_from_square
 
 log = logging.getLogger("store")
@@ -223,6 +224,10 @@ class SceneStore:
             raise StoreError(f"unknown camera kind {kind!r}")
 
         spec = CameraSpec.from_dict(payload, scene.scene_id)
+        if spec.gps == (0.0, 0.0, 0.0):
+            # No position given: put it at the scene's own origin rather than
+            # off the coast of Africa, which is where (0, 0) actually is.
+            spec.gps = (scene.lat, scene.lon, scene.alt)
         scene.cameras[spec.uid] = spec
         self._dirty = True
         log.info("added camera %s [%s] (%s) to scene %s",
@@ -241,16 +246,15 @@ class SceneStore:
             spec.camera_id = label
         if "name" in data:
             spec.name = str(data["name"])
-        if "position" in data and data["position"] is not None:
-            spec.position = CameraSpec.from_dict({"position": data["position"]}, scene.scene_id).position
-        if data.get("look_at") is not None:
-            spec.set_look_at(data["look_at"])
-        if data.get("azimuth_deg") is not None:
-            spec.azimuth_deg = float(data["azimuth_deg"]) % 360.0
-        if data.get("elevation_deg") is not None:
-            spec.elevation_deg = float(data["elevation_deg"])
-        if data.get("fov_degrees") is not None:
-            spec.fov_degrees = float(data["fov_degrees"])
+        # A camera can be moved by GPS directly, or by an east/north offset
+        # inside its scene, which is what clicking the map produces. The offset
+        # is converted straight to GPS: the local frame is never stored.
+        moved = spec.apply_pose(data, source="manual")
+        if data.get("enu") is not None:
+            east, north, up = [float(v) for v in (list(data["enu"]) + [0, 0, 0])[:3]]
+            lat, lon = enu_to_latlon(scene.lat, scene.lon, east, north)
+            spec.gps = (lat, lon, scene.alt + up)
+            moved = True
         if data.get("range_m") is not None:
             spec.range_m = float(data["range_m"]) or None
         if data.get("width"):
@@ -277,7 +281,7 @@ class SceneStore:
             spec.quality = int(data["quality"]) or None
             restart = True
 
-        if any(k in data for k in ("position", "look_at", "azimuth_deg", "elevation_deg", "fov_degrees")):
+        if moved:
             spec.pose_source = "manual"
             spec.pose_updated_at = time.time()
 
@@ -293,12 +297,11 @@ class SceneStore:
             raise StoreError(
                 f"the target scene already has a camera called {spec.camera_id!r}"
             )
-        # keep the camera where it is on the ground, re-expressed in the new frame
-        lat, lon = scene.camera_latlon(spec)
+        # Nothing to recompute: the camera is stored by GPS, so it stays
+        # exactly where it is and the new scene simply derives a different
+        # local offset for it.
         del scene.cameras[spec.uid]
         spec.scene_id = target.scene_id
-        east, north, _ = target.latlon_to_world(lat, lon)
-        spec.position = (east, north, spec.position[2])
         target.cameras[spec.uid] = spec
         self._dirty = True
         return spec
@@ -444,8 +447,8 @@ class SceneStore:
                     spec_data: dict[str, Any] = {
                         "camera_id": camera_id,
                         "kind": "file",
-                        "position": [0.0, 0.0, 0.0],
-                        "look_at": list(scene.center),
+                        "gps": [scene.lat, scene.lon, scene.alt],
+                        "look_at_offset": list(scene.center),
                     }
                     video = self._guess_video(camera_id)
                     if video:

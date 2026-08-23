@@ -48,6 +48,33 @@ def _norm(v: Iterable[float]) -> tuple[float, float, float]:
     return (0.0, 0.0, 1.0) if n < 1e-12 else (x / n, y / n, z / n)
 
 
+def _first(data: dict[str, Any], *names: str) -> Any:
+    """First of these keys that carries a value. Lets one reader accept both the
+    project's spellings (azimuth, elevation, fov_degrees, distance) and the
+    hub's own (azimuth_deg, elevation_deg, range_m)."""
+    for name in names:
+        if data.get(name) is not None:
+            return data[name]
+    return None
+
+
+def _read_gps(data: dict[str, Any], default: Any = (0.0, 0.0, 0.0)):
+    """Where a camera is, from any of the spellings in use.
+
+    Accepts, in order of preference:
+        gps_camera_position  [lat, lon, alt]   (the project's camera files)
+        gps                  [lat, lon, alt]
+        camera_position      [lat, lon, alt]   (same as gps_camera_position)
+        lat / lon / alt      as separate keys
+    """
+    for key in ("gps_camera_position", "gps", "camera_position"):
+        if data.get(key) is not None:
+            return _triple(data[key])
+    if data.get("lat") is not None and data.get("lon") is not None:
+        return (float(data["lat"]), float(data["lon"]), float(data.get("alt") or 0.0))
+    return default
+
+
 def _rect_border(per_edge: int) -> list[tuple[float, float]]:
     """Perimeter of the image rectangle in normalised [-1, 1] coordinates.
 
@@ -122,8 +149,12 @@ class CameraSpec:
     fps: float | None = None
     quality: int | None = None
 
-    # pose, in the scene's world frame (metres, ENU)
-    position: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    # WHERE THE CAMERA IS: latitude, longitude, altitude in metres above the
+    # ellipsoid. GPS is the stored truth, because that is what a camera actually
+    # knows about itself and what survives its scene being moved or resized.
+    # The local ENU offset used by the geometry is derived from this and the
+    # scene origin, never stored.
+    gps: tuple[float, float, float] = (0.0, 0.0, 0.0)
     # Orientation is held as azimuth/elevation. look_at is accepted on input and
     # converted, so there is only ever one source of truth.
     azimuth_deg: float = 0.0  # clockwise from north
@@ -197,18 +228,16 @@ class CameraSpec:
     def is_vertical(self) -> bool:
         return abs(self.elevation_deg) >= VERTICAL_ELEVATION_DEG
 
-    def look_at(self, distance: float | None = None) -> tuple[float, float, float]:
+    def look_at_offset(self, distance: float | None = None) -> tuple[float, float, float]:
+        """Aim point as an offset from the camera, in metres east/north/up.
+        Relative, so it needs no scene."""
         d = distance if distance is not None else (self.range_m or 1000.0)
         f = self.forward
-        return (
-            self.position[0] + f[0] * d,
-            self.position[1] + f[1] * d,
-            self.position[2] + f[2] * d,
-        )
+        return (f[0] * d, f[1] * d, f[2] * d)
 
-    def set_look_at(self, target: Iterable[float]) -> None:
-        tx, ty, tz = _triple(target)
-        dx, dy, dz = tx - self.position[0], ty - self.position[1], tz - self.position[2]
+    def set_look_at_offset(self, offset: Iterable[float]) -> None:
+        """Aim at a point given as metres east/north/up FROM THE CAMERA."""
+        dx, dy, dz = _triple(offset)
         ground = math.hypot(dx, dy)
         self.azimuth_deg = math.degrees(math.atan2(dx, dy)) % 360.0 if ground > 1e-9 else self.azimuth_deg
         self.elevation_deg = math.degrees(math.atan2(dz, ground)) if (ground > 1e-9 or abs(dz) > 1e-9) else 0.0
@@ -226,7 +255,10 @@ class CameraSpec:
             "video": self.video,
             "fps": self.fps,
             "quality": self.quality,
-            "position": list(self.position),
+            "gps": list(self.gps),
+            "lat": self.gps[0],
+            "lon": self.gps[1],
+            "alt": self.gps[2],
             "azimuth_deg": self.azimuth_deg,
             "elevation_deg": self.elevation_deg,
             "fov_degrees": self.fov_degrees,
@@ -241,7 +273,8 @@ class CameraSpec:
     @classmethod
     def from_dict(cls, data: dict[str, Any], scene_id: str) -> CameraSpec:
         spec = cls(
-            camera_id=str(data.get("camera_id") or new_id("cam")),
+            # camera_id may arrive as a number; it is a label, so keep it text.
+            camera_id=str(data.get("camera_id") if data.get("camera_id") is not None else new_id("cam")),
             scene_id=scene_id,
             uid=str(data.get("uid") or ""),
             name=str(data.get("name") or ""),
@@ -250,8 +283,8 @@ class CameraSpec:
             video=data.get("video") or None,
             fps=data.get("fps"),
             quality=data.get("quality"),
-            position=_triple(data.get("position")),
-            fov_degrees=float(data.get("fov_degrees") or 60.0),
+            gps=_read_gps(data),
+            fov_degrees=float(_first(data, "fov_degrees", "fov") or 60.0),
             width=int(data.get("width") or 1280),
             height=int(data.get("height") or 720),
             range_m=data.get("range_m"),
@@ -259,34 +292,47 @@ class CameraSpec:
             pose_source=str(data.get("pose_source") or "manual"),
             pose_updated_at=data.get("pose_updated_at"),
         )
-        if data.get("look_at") is not None:
-            spec.set_look_at(data["look_at"])
+        if data.get("look_at_offset") is not None:
+            spec.set_look_at_offset(data["look_at_offset"])
         else:
-            spec.azimuth_deg = float(data.get("azimuth_deg") or 0.0) % 360.0
-            spec.elevation_deg = float(data.get("elevation_deg") or 0.0)
-        if data.get("range_m") is not None:
-            spec.range_m = float(data["range_m"])
+            # "azimuth"/"elevation" are the spellings used by the project's own
+            # camera files; "_deg" is ours. Both mean the same thing.
+            az = _first(data, "azimuth_deg", "azimuth")
+            el = _first(data, "elevation_deg", "elevation")
+            spec.azimuth_deg = float(az or 0.0) % 360.0
+            spec.elevation_deg = float(el or 0.0)
+        rng = _first(data, "range_m", "distance")
+        if rng is not None:
+            spec.range_m = float(rng)
         return spec
 
     def apply_pose(self, data: dict[str, Any], *, source: str = "node") -> bool:
         """Apply a pose reported by a node. Returns True if anything moved."""
-        before = (self.position, self.azimuth_deg, self.elevation_deg, self.fov_degrees)
-        if data.get("position") is not None:
-            self.position = _triple(data["position"])
-        if data.get("look_at") is not None:
-            self.set_look_at(data["look_at"])
+        before = (self.gps, self.azimuth_deg, self.elevation_deg, self.fov_degrees, self.range_m)
+        fix = _read_gps(data, default=None)
+        if fix is not None:
+            self.gps = fix
+        if data.get("look_at_offset") is not None:
+            self.set_look_at_offset(data["look_at_offset"])
         else:
-            if data.get("azimuth_deg") is not None:
-                self.azimuth_deg = float(data["azimuth_deg"]) % 360.0
-            if data.get("elevation_deg") is not None:
-                self.elevation_deg = float(data["elevation_deg"])
-        if data.get("fov_degrees") is not None:
-            self.fov_degrees = float(data["fov_degrees"])
+            az = _first(data, "azimuth_deg", "azimuth")
+            el = _first(data, "elevation_deg", "elevation")
+            if az is not None:
+                self.azimuth_deg = float(az) % 360.0
+            if el is not None:
+                self.elevation_deg = float(el)
+        fov = _first(data, "fov_degrees", "fov")
+        if fov is not None:
+            self.fov_degrees = float(fov)
+        rng = _first(data, "range_m", "distance")
+        if rng is not None:
+            self.range_m = float(rng) or None
         if data.get("width"):
             self.width = int(data["width"])
         if data.get("height"):
             self.height = int(data["height"])
-        changed = before != (self.position, self.azimuth_deg, self.elevation_deg, self.fov_degrees)
+        changed = before != (self.gps, self.azimuth_deg, self.elevation_deg,
+                             self.fov_degrees, self.range_m)
         if changed:
             self.pose_source = source
         return changed
@@ -345,7 +391,17 @@ class Scene:
 
     # ---------------------------- camera views --------------------------- #
     def camera_latlon(self, spec: CameraSpec) -> tuple[float, float]:
-        return self.world_to_latlon(spec.position)
+        """Straight out of the camera: GPS is what is stored."""
+        return (spec.gps[0], spec.gps[1])
+
+    def camera_enu(self, spec: CameraSpec) -> tuple[float, float, float]:
+        """The camera in this scene's local frame, metres east/north/up.
+
+        Derived, never stored. The geometry below works in metres, so the
+        conversion happens here, once, against this scene's origin.
+        """
+        east, north = latlon_to_enu(self.lat, self.lon, spec.gps[0], spec.gps[1])
+        return (east, north, spec.gps[2] - self.alt)
 
     def camera_range(self, spec: CameraSpec) -> float:
         """How far to draw the view cone. An explicit range wins; otherwise
@@ -355,98 +411,60 @@ class Scene:
             return float(spec.range_m)
         return max(self.size * 0.75, 50.0)
 
-    def camera_cone(self, spec: CameraSpec, points: int = 24) -> list[tuple[float, float]]:
-        """Ground projection of the camera's field of view: a wedge of angle
-        fov_degrees centred on the azimuth.
+    def camera_cone(self, spec: CameraSpec, points: int = 32) -> list[tuple[float, float]]:
+        """A wedge on the map showing which way the camera looks.
 
-        The wedge shortens as the camera tilts up, because that is what the
-        footprint does. But these cameras mostly watch the sky, so a strict
-        projection would collapse the wedge to nothing exactly when it is still
-        the only thing showing which way the camera faces. It is therefore
-        floored at a fraction of the range: still ordered correctly by tilt,
-        still visible. Straight up has no bearing at all, and returns nothing so
-        the map can draw a ring instead.
+        Apex on the camera, opening `fov_degrees` wide, centred on the bearing,
+        reaching `distance` metres. That is all it is: a direction indicator
+        with the right angle, not a claim about exactly which ground the sensor
+        resolves.
+
+        Deliberately not foreshortened by elevation. Tilt does shrink the real
+        ground footprint, but shrinking the drawing with it makes the wedge
+        vanish for exactly the cameras that matter here — the ones watching the
+        sky — and a camera you cannot see on the map is worse than one drawn a
+        little generously.
+
+        A camera pointing straight up has no bearing to single out, so the
+        wedge opens all the way round into a full disc. Same apex, same reach,
+        same filled shape as every other camera — it just has no direction. A
+        thin outline instead would read as decoration and get missed, which is
+        exactly what happened when it was drawn as a ring.
         """
-        if spec.is_vertical:
-            return []
         reach = self.camera_range(spec)
-        ground = max(
-            reach * math.cos(math.radians(spec.elevation_deg)),
-            reach * MIN_CONE_FRACTION,
-        )
-        if ground < 1.0:
+        if reach <= 1.0:
             return []
+        e0, n0, _ = self.camera_enu(spec)
+
+        if spec.is_vertical:
+            return [
+                self.world_to_latlon(
+                    (e0 + reach * math.sin(2 * math.pi * i / 48),
+                     n0 + reach * math.cos(2 * math.pi * i / 48), 0.0)
+                )
+                for i in range(49)
+            ]
+
         half = math.radians(spec.fov_degrees) / 2.0
         az = math.radians(spec.azimuth_deg)
-        e0, n0, _ = spec.position
         poly = [self.world_to_latlon((e0, n0, 0.0))]
         for i in range(points + 1):
             a = az - half + (2 * half) * i / points
             poly.append(
-                self.world_to_latlon((e0 + ground * math.sin(a), n0 + ground * math.cos(a), 0.0))
+                self.world_to_latlon((e0 + reach * math.sin(a), n0 + reach * math.cos(a), 0.0))
             )
-        poly.append(self.world_to_latlon((e0, n0, 0.0)))
+        poly.append(poly[0])
         return poly
 
-    def camera_footprint(self, spec: CameraSpec, per_edge: int = 5) -> list[tuple[float, float]]:
-        """Where the field of view crosses the altitude the scene is centred on.
-
-        This is the shape that answers "what is it covering". A ground wedge
-        cannot: a camera aimed straight up — the normal case for a scene like
-        `center: [0, 0, 2000]` — has no ground footprint at all, yet it is
-        plainly watching a patch of sky about 2.3 km across at that height.
-
-        Returns an empty list when the view never reaches the altitude (aimed at
-        or below the horizon), and the caller falls back to the ground wedge.
-        """
-        target_z = self.center[2]
-        rise = target_z - spec.position[2]
-        if rise <= 1.0:
-            return []
-        # A shallow view crosses the altitude a very long way off — true, but a
-        # 10 km sliver drawn over a 4 km scene hides everything else. Rays are
-        # cut at the camera's range, which is a real limit anyway.
-        reach = self.camera_range(spec)
-
-        enu: list[tuple[float, float]] = []
-        for sx, sy in _rect_border(per_edge):
-            d = spec.ray(sx, sy)
-            if d[2] <= 1e-4:  # this corner of the view never gets that high
-                return []
-            t = rise / d[2]
-            if t <= 0:
-                return []
-            t = min(t, reach)
-            enu.append((spec.position[0] + d[0] * t, spec.position[1] + d[1] * t))
-
-        # Once the top of the frustum passes the zenith — elevation plus half
-        # the vertical field of view above 90° — the view straddles overhead and
-        # the projected corners land on OPPOSITE sides of the camera. Joined in
-        # image order that traces a self-intersecting bowtie, which draws as two
-        # separate lobes and reads as two cones. The convex hull is the same
-        # polygon for an ordinary keystone (it is already convex) and collapses
-        # the straddling case to the single region actually covered.
-        enu = _convex_hull(enu)
-        if len(enu) < 3:
-            return []
-        pts = [self.world_to_latlon((e, n, target_z)) for e, n in enu]
-        pts.append(pts[0])
-        return pts
-
     def camera_axis(self, spec: CameraSpec) -> list[tuple[float, float]]:
-        """Centre line of the view: the camera, and where its centre ray crosses
-        the observed altitude (or the ground wedge's reach if it never does)."""
-        e0, n0, z0 = spec.position
+        """Centre line of the wedge: the camera, and the point it aims at."""
+        e0, n0, _ = self.camera_enu(spec)
         here = self.world_to_latlon((e0, n0, 0.0))
-        rise = self.center[2] - z0
-        d = spec.forward
-        if rise > 1.0 and d[2] > 1e-4:
-            t = rise / d[2]
-            return [here, self.world_to_latlon((e0 + d[0] * t, n0 + d[1] * t, 0.0))]
+        if spec.is_vertical:
+            return [here, here]
         reach = self.camera_range(spec)
-        ground = max(reach * math.cos(math.radians(spec.elevation_deg)), reach * MIN_CONE_FRACTION)
         az = math.radians(spec.azimuth_deg)
-        return [here, self.world_to_latlon((e0 + ground * math.sin(az), n0 + ground * math.cos(az), 0.0))]
+        return [here, self.world_to_latlon((e0 + reach * math.sin(az), n0 + reach * math.cos(az), 0.0))]
 
     # ------------------------------- io --------------------------------- #
     def to_descriptor(self) -> dict[str, Any]:
@@ -488,24 +506,20 @@ class Scene:
         }
 
     def camera_view(self, spec: CameraSpec) -> dict[str, Any]:
-        lat, lon = self.camera_latlon(spec)
+        lat, lon, _ = spec.gps
         axis = self.camera_axis(spec)
-        footprint = self.camera_footprint(spec)
-        cone = footprint or self.camera_cone(spec)
+        cone = self.camera_cone(spec)
         return {
             **spec.to_dict(),
             "lat": lat,
             "lon": lon,
-            "alt": self.alt + spec.position[2],
+            "alt": spec.gps[2],
+            "enu": list(self.camera_enu(spec)),
             "fov_vertical_deg": spec.fov_vertical_deg,
             "range_m": self.camera_range(spec),
             "steep": spec.is_steep,
             "vertical": spec.is_vertical,
             "cone": [[a, b] for a, b in cone],
-            # "altitude": the frustum where it crosses the observed height;
-            # "ground": the horizontal wedge, when the view never gets there.
-            "cone_kind": "altitude" if footprint else "ground",
-            "cone_altitude_m": self.alt + self.center[2] if footprint else None,
             "axis": [[a, b] for a, b in axis],
             "aim": {"lat": axis[-1][0], "lon": axis[-1][1]},
             "scene_name": self.name,

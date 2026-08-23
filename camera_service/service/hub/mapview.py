@@ -491,7 +491,7 @@ class MapRenderer:
         parts = []
         for scene in scenes:
             cams = ";".join(
-                f"{c.camera_id}@{c.position}/{c.azimuth_deg:.1f}/{c.elevation_deg:.1f}/{c.fov_degrees:.1f}"
+                f"{c.camera_id}@{c.gps}/{c.azimuth_deg:.1f}/{c.elevation_deg:.1f}/{c.fov_degrees:.1f}"
                 for c in sorted(scene.cameras.values(), key=lambda x: x.camera_id)
             )
             parts.append(f"{scene.scene_id}:{scene.origin}:{scene.center}:{scene.size}:{cams}")
@@ -525,8 +525,11 @@ class MapRenderer:
             descriptor["cameras"] = [
                 {
                     "camera_id": spec.camera_id,
-                    "position": list(spec.position),
-                    "look_at": list(spec.look_at(cfg.camera_range(spec))),
+                    "position": list(cfg.camera_enu(spec)),
+                    "look_at": [
+                        a + b for a, b in zip(cfg.camera_enu(spec),
+                                              spec.look_at_offset(cfg.camera_range(spec)))
+                    ],
                     "fov_degrees": spec.fov_degrees,
                     "width": spec.width,
                     "height": spec.height,
@@ -764,8 +767,7 @@ class MapRenderer:
                 draw.text((sx + 6, sy + 4), cfg.name, font=font, fill=colour + (255,))
 
             for spec in cfg.cameras.values():
-                shape = cfg.camera_footprint(spec) or cfg.camera_cone(spec)
-                cone = [to_px(lat, lon) for lat, lon in shape]
+                cone = [to_px(lat, lon) for lat, lon in cfg.camera_cone(spec)]
                 if len(cone) > 2:
                     draw.polygon(cone, fill=colour + (85,))
                     draw.line(cone + [cone[0]], fill=colour + (255,), width=3, joint="curve")
@@ -773,10 +775,9 @@ class MapRenderer:
                 x, y = to_px(lat, lon)
                 axis = cfg.camera_axis(spec)
                 ax, ay = to_px(*axis[-1])
-                if spec.is_steep:
-                    draw.ellipse([x - 13, y - 13, x + 13, y + 13], outline=colour + (200,), width=2)
-                else:
-                    draw.line([x, y, ax, ay], fill=colour + (220,), width=2)
+                # The aim line, except straight up where there is none to draw.
+                if not spec.is_vertical:
+                    draw.line([x, y, ax, ay], fill=colour + (230,), width=3)
                 draw.ellipse([x - 8, y - 8, x + 8, y + 8], fill=colour + (255,),
                              outline=(15, 20, 25, 255), width=3)
 
@@ -888,8 +889,11 @@ def descriptor_of(cfg) -> dict:
     d["cameras"] = [
         {
             "camera_id": spec.camera_id,
-            "position": list(spec.position),
-            "look_at": list(spec.look_at(cfg.camera_range(spec))),
+            "position": list(cfg.camera_enu(spec)),
+            "look_at": [
+                a + b for a, b in zip(cfg.camera_enu(spec),
+                                      spec.look_at_offset(cfg.camera_range(spec)))
+            ],
             "fov_degrees": spec.fov_degrees,
             "width": spec.width,
             "height": spec.height,

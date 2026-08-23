@@ -3,7 +3,7 @@ cd "$(dirname "$0")"
 mkdir -p state
 
 CAMERAS_DIR=../cameras \
-VIDEO_DIR=./cameras/source_mp4 \
+VIDEO_DIR=../cameras/source_mp4 \
 STATE_DIR=./state \
 HTTP_PORT=8080 \
 WS_PORT=8765 \

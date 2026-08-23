@@ -210,23 +210,23 @@
       </div>
     </div>
 
-    <h4 class="sub">Placement inside the scene</h4>
+    <h4 class="sub">Where the camera is</h4>
     <p class="small muted">
-      Position is metres from the scene origin: east, north, up.
-      Use <b>Pick on map</b> to click the spot instead.
+      Latitude, longitude and altitude — the same coordinates the camera itself
+      reports. Use <b>Pick on map</b> to click the spot instead.
     </p>
     <div class="row3">
       <div class="field">
-        <label for="camE">East (m)</label>
-        <input type="number" id="camE" value="0" step="10">
+        <label for="camLat">Latitude</label>
+        <input type="number" id="camLat" step="0.000001" placeholder="47.900000">
       </div>
       <div class="field">
-        <label for="camN">North (m)</label>
-        <input type="number" id="camN" value="0" step="10">
+        <label for="camLon">Longitude</label>
+        <input type="number" id="camLon" step="0.000001" placeholder="1.900000">
       </div>
       <div class="field">
-        <label for="camU">Up (m)</label>
-        <input type="number" id="camU" value="0" step="1">
+        <label for="camAlt">Altitude (m)</label>
+        <input type="number" id="camAlt" value="0" step="1">
       </div>
     </div>
     <div class="row3">

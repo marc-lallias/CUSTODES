@@ -471,8 +471,8 @@ function geoLine(cam, scene) {
   const aim = cam.vertical ? "looking straight up"
     : cam.steep ? `bearing ${cam.azimuth_deg.toFixed(0)}°, steeply up ${cam.elevation_deg.toFixed(0)}°`
     : `bearing ${cam.azimuth_deg.toFixed(0)}°, ${cam.elevation_deg.toFixed(0)}° up`;
-  return `${cam.lat.toFixed(5)}, ${cam.lon.toFixed(5)} · ${cam.alt.toFixed(0)} m · ` +
-         `at [${cam.position.map(v => Math.round(v)).join(", ")}] in ${scene.name || "scene"} · ` +
+  return `${cam.lat.toFixed(6)}, ${cam.lon.toFixed(6)} · ${cam.alt.toFixed(0)} m · ` +
+         `in ${scene.name || "scene"} · ` +
          `${aim} · fov ${cam.fov_degrees.toFixed(0)}°×${cam.fov_vertical_deg.toFixed(0)}°`;
 }
 
@@ -717,22 +717,20 @@ function renderMap() {
     }
 
     for (const cam of camerasOfScene(scene.scene_id)) {
-      /* The field of view. For a camera aimed at the sky this is the frustum
-         where it crosses the observed altitude — the patch it actually covers.
-         Only when the view never reaches that height does it fall back to a
-         wedge on the ground. */
+      /* Which way it looks and how wide. A camera pointing straight up has no
+         bearing, so its wedge opens into a full disc, dashed to say so. */
       if (state.showCones && cam.cone && cam.cone.length > 2) {
-        const atAltitude = cam.cone_kind === "altitude";
         L.polygon(cam.cone, {
           color: colour,
-          weight: atAltitude ? 3 : 2,
+          weight: 3,
           opacity: dim ? 0.45 : 1,
           fillOpacity: dim ? 0.08 : 0.3,
-          dashArray: atAltitude ? null : "6 5",
+          dashArray: cam.vertical ? "8 6" : null,
         }).addTo(state.layers).bindTooltip(
-          atAltitude
-            ? `${esc(cam.camera_id)} — covers this at ${Math.round(cam.cone_altitude_m)} m`
-            : `${esc(cam.camera_id)} — ground coverage`,
+          cam.vertical
+            ? `${esc(cam.camera_id)} — straight up, ${Math.round(cam.range_m)} m`
+            : `${esc(cam.camera_id)} — ${cam.fov_degrees.toFixed(0)}° at ` +
+              `${cam.azimuth_deg.toFixed(0)}°, ${Math.round(cam.range_m)} m`,
           { sticky: true }
         );
       }
@@ -766,8 +764,7 @@ function renderMap() {
         (cam.vertical ? "looking straight up"
                       : `bearing ${cam.azimuth_deg.toFixed(0)}°, ${cam.elevation_deg.toFixed(0)}° up`) +
         `<br>fov ${cam.fov_degrees.toFixed(0)}° × ${cam.fov_vertical_deg.toFixed(0)}°` +
-        (cam.cone_kind === "altitude"
-          ? `<br>coverage shown at ${Math.round(cam.cone_altitude_m)} m` : "") + "<br>" +
+        `<br>range ${Math.round(cam.range_m)} m` + "<br>" +
         `${cam.kind} · ${cam.stream.state} · ${(cam.stream.fps || 0).toFixed(1)} fps</span>`,
         { maxWidth: 260 }
       );
@@ -849,13 +846,15 @@ function onMapClick(ev) {
   if (!scene) return;
   const world = latlonToScene(scene, ev.latlng.lat, ev.latlng.lng);
   if (state.picking === "position") {
-    $("#camE").value = Math.round(world[0]);
-    $("#camN").value = Math.round(world[1]);
+    $("#camLat").value = ev.latlng.lat.toFixed(6);
+    $("#camLon").value = ev.latlng.lng.toFixed(6);
     toast("Position set", "ok");
   } else {
-    const e0 = parseFloat($("#camE").value) || 0;
-    const n0 = parseFloat($("#camN").value) || 0;
-    const dx = world[0] - e0, dy = world[1] - n0;
+    // aim: bearing from where the camera stands to where you clicked
+    const here = latlonToScene(scene,
+      parseFloat($("#camLat").value) || scene.origin.lat,
+      parseFloat($("#camLon").value) || scene.origin.lon);
+    const dx = world[0] - here[0], dy = world[1] - here[1];
     const az = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
     $("#camAz").value = az.toFixed(0);
     $("#camRange").value = Math.round(Math.hypot(dx, dy));
@@ -1021,9 +1020,10 @@ function openCameraModal(cam = null, sceneId = null) {
   $("#camFps").value = cam && cam.fps ? cam.fps : "";
   $("#camQuality").value = cam && cam.quality ? cam.quality : "";
   $("#camFov").value = cam ? cam.fov_degrees : 60;
-  $("#camE").value = cam ? Math.round(cam.position[0]) : 0;
-  $("#camN").value = cam ? Math.round(cam.position[1]) : 0;
-  $("#camU").value = cam ? Math.round(cam.position[2]) : 0;
+  const scene0 = state.byId[select.value];
+  $("#camLat").value = cam ? cam.lat.toFixed(6) : (scene0 ? scene0.origin.lat.toFixed(6) : "");
+  $("#camLon").value = cam ? cam.lon.toFixed(6) : (scene0 ? scene0.origin.lon.toFixed(6) : "");
+  $("#camAlt").value = cam ? Math.round(cam.alt) : (scene0 ? Math.round(scene0.origin.alt) : 0);
   $("#camAz").value = cam ? Math.round(cam.azimuth_deg) : 0;
   $("#camEl").value = cam ? Math.round(cam.elevation_deg) : 0;
   $("#camRange").value = cam && cam.range_m ? Math.round(cam.range_m) : "";
@@ -1046,10 +1046,11 @@ async function saveCamera() {
   const sceneId = $("#camScene").value;
   const body = {
     kind: state.camKind,
-    position: [
-      parseFloat($("#camE").value) || 0,
-      parseFloat($("#camN").value) || 0,
-      parseFloat($("#camU").value) || 0,
+    // GPS is what the hub stores, so it is what the dialog sends.
+    gps: [
+      parseFloat($("#camLat").value) || 0,
+      parseFloat($("#camLon").value) || 0,
+      parseFloat($("#camAlt").value) || 0,
     ],
     azimuth_deg: parseFloat($("#camAz").value) || 0,
     elevation_deg: parseFloat($("#camEl").value) || 0,
@@ -1141,19 +1142,36 @@ function wire() {
     ev.target.disabled = true;
     try {
       const r = await api("/api/scenes/import", { method: "POST" });
-      const failed = Object.keys(r.failed || {});
-      // "Nothing happened" is a result too, and it needs a reason: silence here
-      // is what made a working import look broken.
+      const failed = Object.entries(r.failed || {});
+      const partial = Object.entries(r.partial || {});
+
       if (r.added.length) {
         toast(`Imported ${r.added.length} scene(s): ${r.added.join(", ")}`, "ok");
-      } else if (failed.length) {
-        toast(`Nothing imported — ${failed.length} file(s) rejected, see the console`, "error");
-      } else if (r.skipped.length) {
-        toast(`Nothing new — ${r.skipped.length} file(s) are already loaded as scenes`, "ok");
-      } else {
-        toast(`No descriptor files found in the cameras folder`, "error");
       }
-      if (failed.length) console.warn("rejected descriptors:", r.failed);
+      // A rejected camera is the common case — usually its mp4 is not in the
+      // video folder — and it used to be silent, which looked like the import
+      // simply ignoring the cameras. Say which one and why.
+      for (const [where, why] of failed.slice(0, 3)) {
+        toast(`${where}: ${why}`, "error");
+      }
+      for (const [file, reasons] of partial.slice(0, 2)) {
+        toast(`${file}: imported, but ${reasons.length} camera(s) were skipped — ${reasons[0]}`, "error");
+      }
+      if (!r.added.length && !failed.length && !partial.length) {
+        toast(
+          r.skipped.length
+            ? `Nothing new — ${r.skipped.length} file(s) are already loaded as scenes`
+            : `No descriptor files found in the cameras folder`,
+          r.skipped.length ? "ok" : "error"
+        );
+      }
+      if (failed.length || partial.length) {
+        console.warn("import problems:", { failed: r.failed, partial: r.partial,
+                                           videoDir: r.video_dir, videosFound: r.videos });
+        if (r.videos && !r.videos.length) {
+          toast(`No video files in ${r.video_dir} — mp4 cameras need their file there`, "error");
+        }
+      }
       state.fitted = false;
       loadState();
     } catch (e) {
