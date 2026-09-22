@@ -28,11 +28,79 @@
         </div>
       </header>
 
-      <!-- Layer toggles. Each row's accent colour matches its colour on the
-           map, so the panel doubles as a legend. The data-layer attribute is
-           the only thing the JS needs to wire a toggle to the backend. -->
+      <!-- SCENE — the first question a viewer has: what am I looking at?
+           "Import scene" asks the camera hub what it has; picking one puts its
+           watched area, its cameras and their live streams on the map. Loading
+           a scene from files is the same idea by other means, kept below. -->
+      <section class="panel">
+        <h2 class="panel__title">Scene</h2>
+
+        <div class="scene-current">
+          <span class="scene-current__dot" id="scene-current-dot"></span>
+          <span class="scene-current__text">
+            <span class="scene-current__name" id="scene-current-name">No scene loaded</span>
+            <span class="scene-current__sub" id="scene-current-sub">press Import scene</span>
+          </span>
+        </div>
+
+        <div class="scene-actions">
+          <button id="import-scene-btn" class="btn btn--primary" type="button" aria-expanded="false">
+            Import scene
+          </button>
+          <button id="fit-scene-btn" class="btn" type="button" title="Frame the whole scene">Fit scene</button>
+        </div>
+
+        <!-- Filled from the hub's scene list (snapshot.hub.scenes). One row per
+             scene: click it and the map goes there. -->
+        <div class="scene-picker" id="scene-picker" hidden>
+          <p class="scene-picker__status" id="scene-picker-status"></p>
+          <div class="scene-list" id="scene-list"></div>
+        </div>
+
+        <!-- The file route stays: a scene.json + camera JSONs, loaded by hand.
+             Collapsed, because the hub is the everyday path. -->
+        <details class="drawer">
+          <summary class="drawer__summary">Add scene from files</summary>
+          <div class="drawer__body">
+            <label class="field">
+              <span class="field__label">scene.json (optional)</span>
+              <input type="file" id="scene-json" accept=".json" />
+            </label>
+            <label class="field">
+              <span class="field__label">cameras.json or camera_*.json (required, multi ok)</span>
+              <input type="file" id="cameras-json" accept=".json" multiple />
+            </label>
+            <button id="load-json-btn" class="btn" type="button">Load into scene</button>
+            <div id="import-status" class="drawer__status"></div>
+            <p class="panel__note">Replaces what's on the map. The hub stops pushing its own
+              scene until you pick one again.</p>
+          </div>
+        </details>
+      </section>
+
+      <!-- CAMERAS — who is watching the scene, and what they see right now.
+           A row focuses the map; ▶ pins that camera's picture to it (the hub's
+           live MJPEG, or a clip from the video folder). -->
+      <section class="panel" id="camera-panel" hidden>
+        <h2 class="panel__title">Cameras <span class="panel__count" id="camera-count"></span></h2>
+        <div class="camera-actions">
+          <button id="streams-btn" class="btn" type="button">Show streams</button>
+          <button id="load-videos-btn" class="btn" type="button" title="Match recorded clips to cameras">Clips</button>
+        </div>
+        <p id="video-status" class="panel__note"></p>
+        <div id="camera-list" class="camera-list"></div>
+      </section>
+
+      <!-- LAYERS — what is drawn on top. Each row's accent colour matches its
+           colour on the map, so the panel doubles as a legend. -->
       <section class="panel">
         <h2 class="panel__title">Layers</h2>
+
+        <label class="toggle layer-scene">
+          <input type="checkbox" data-layer="scene" checked />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Scene area</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
 
         <label class="toggle layer-frustums">
           <input type="checkbox" data-layer="frustums" checked />
@@ -52,9 +120,11 @@
 
         <label class="toggle layer-voxels">
           <input type="checkbox" data-layer="voxels" checked />
-          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Voxels</span></span>
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Detections</span></span>
           <span class="switch" aria-hidden="true"></span>
         </label>
+        <div id="voxels-legend" class="legend"></div>
+        <p id="voxels-note" class="panel__note"></p>
 
         <label class="toggle layer-rays">
           <input type="checkbox" data-layer="rays" />
@@ -97,37 +167,6 @@
           <span class="switch" aria-hidden="true"></span>
         </label>
         <p class="panel__note">server → client push, ~10 Hz</p>
-      </section>
-
-      <!-- NEW: Import panel for scene.json + cameras.json (or individual cam files) -->
-      <section class="panel">
-        <h2 class="panel__title">Import Data</h2>
-        <div style="display: grid; gap: 8px; padding: 0 6px 4px;">
-          <div>
-            <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:3px;">scene.json (optional)</label>
-            <input type="file" id="scene-json" accept=".json" style="width:100%; font-size:12px; color:var(--text);" />
-          </div>
-          <div>
-            <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:3px;">cameras.json or individual camera_*.json (required, multi ok)</label>
-            <input type="file" id="cameras-json" accept=".json" multiple style="width:100%; font-size:12px; color:var(--text);" />
-          </div>
-          <button id="load-json-btn" style="margin-top:6px; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); font-family:'JetBrains Mono',monospace; font-size:12px; cursor:pointer;">Load into scene</button>
-          <div id="import-status" style="min-height:14px; font-size:10.5px; font-family:'JetBrains Mono',monospace; color:var(--muted);"></div>
-        </div>
-        <p class="panel__note">Replaces current scene. Frustums point to scene centre. Supports gps coords.</p>
-      </section>
-
-      <!-- Camera list. Rows come from the server snapshot (snapshot.cameras);
-           each one focuses the map, and plays its clip pinned to the camera on
-           the map if one is found in the video folder. -->
-      <section class="panel" id="camera-panel" hidden>
-        <h2 class="panel__title">Cameras</h2>
-        <div class="camera-actions">
-          <button id="fit-scene-btn" class="btn" type="button">Fit scene</button>
-          <button id="load-videos-btn" class="btn" type="button">Open video_source</button>
-        </div>
-        <p id="video-status" class="panel__note"></p>
-        <div id="camera-list" class="camera-list"></div>
       </section>
 
       <footer class="sidebar__foot">deck.gl · MapLibre · Socket.IO</footer>

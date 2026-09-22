@@ -14,6 +14,18 @@ services:
       # Folder (inside the container) where camera clips live. Matches the
       # volume mount below and config.py's VIDEO_FOLDER.
       - VIDEO_FOLDER=/app/videos
+      # Camera hub — where the scenes and cameras come from. Inside a container
+      # "localhost" is the container itself, so name the hub explicitly:
+      #   same compose project -> ws://hub:8765 (its INTERNAL port)
+      #   hub on this host     -> host.docker.internal, resolved by extra_hosts
+      #   hub elsewhere        -> its LAN IP
+      # Never 0.0.0.0 — that is only what the hub listens on.
+      - HUB_WS_URL=ws://host.docker.internal:8765
+      - HUB_HTTP_URL=http://host.docker.internal:8080
+      # - HUB_ENABLED=0     # run the dashboard without the hub
+    extra_hosts:
+      # Linux doesn't provide host.docker.internal by itself.
+      - "host.docker.internal:host-gateway"
     volumes:
       # FUTURE: drop your camera clips in ./videos on the host. Read-only.
       - ./videos:/app/videos:ro

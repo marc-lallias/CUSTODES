@@ -29,6 +29,8 @@ const state = {
   mapMode: "live",
   camKind: "remote",
   editingCamera: null,
+  jsonCamera: null,      // uid whose JSON view is open, if any
+  jsonView: "node",      // "node" (what a Pi needs) | "full" (all the hub knows)
   pendingBounds: null,
   drawing: false,
   picking: null, // "position" | "aim"
@@ -147,8 +149,13 @@ function connectWs() {
     wsRetry = 1000;
     syncClock();
     ws.send(JSON.stringify({ op: "subscribe", cameras: "*", payload: "none" }));
+    // Scenes and cameras come down this socket too. It is the same asyncio task
+    // that publishes the change, so an edit shows here as fast as the hub knows
+    // about it — and it keeps working when the HTTP side is busy serving feeds.
+    askList();
   };
   ws.onclose = () => {
+    listPending = false;          // the next connection asks again
     $("#wsState").className = "ws-state down";
     $("#wsLabel").textContent = "reconnecting";
     setTimeout(connectWs, wsRetry);
@@ -161,12 +168,57 @@ function connectWs() {
   };
 }
 
+/* Ask the hub for the full picture over the websocket. Coalesced: a scene edit
+   fires several registry events in a row and one answer covers them all. */
+let listPending = false;
+let listTimer = null;
+function askList() {
+  if (!ws || ws.readyState !== WebSocket.OPEN || listPending) return;
+  listPending = true;
+  ws.send(JSON.stringify({ op: "list" }));
+  // If an answer never comes (a dropped socket, a hub restart mid-flight), the
+  // flag must not latch: a console that has stopped asking looks exactly like
+  // a hub that has stopped changing.
+  clearTimeout(listTimer);
+  listTimer = setTimeout(() => { listPending = false; }, 5000);
+}
+
 function onControl(msg) {
   switch (msg.op) {
     case "pong": onPong(msg); break;
-    case "registry_event": loadState(); break;
+    case "cameras": listPending = false; clearTimeout(listTimer); applyLive(msg); break;
+    case "registry_event": askList(); break;
     case "error": toast(msg.message, "error"); break;
   }
+}
+
+/* Scenes and cameras straight off the websocket. Everything else the console
+   shows (video list, pause state, basemap warning) is not per-camera and keeps
+   coming from /api/state on its slower loop. */
+function applyLive(msg) {
+  if (!Array.isArray(msg.cameras) || !Array.isArray(msg.scenes)) return;
+  state.scenes = msg.scenes;
+  state.cameras = msg.cameras;
+  if (state.selectedCamera && !msg.cameras.some(c => c.uid === state.selectedCamera)) {
+    state.selectedCamera = null;
+    document.body.classList.remove("has-selection");
+  }
+  state.byId = {};
+  state.scenes.forEach(sc => (state.byId[sc.scene_id] = sc));
+  paintCounters();
+  renderTree();
+  renderFeeds();
+  renderMap();
+  refreshCameraJson();      // an open JSON view follows the camera
+  scheduleStaticMap();      // a rendered view must not stay stale either
+}
+
+function paintCounters() {
+  $("#cScenes").textContent = state.scenes.length;
+  $("#cCameras").textContent = state.cameras.length;
+  $("#cLive").textContent = state.cameras.filter(c => c.stream.state === "live").length;
+  $("#noScenes").classList.toggle("hidden", state.scenes.length > 0);
+  $("#emptyState").classList.toggle("hidden", state.cameras.length > 0 || state.scenes.length === 0);
 }
 
 function onFrameHeader(buffer) {
@@ -222,11 +274,7 @@ async function loadState() {
   state.byId = {};
   state.scenes.forEach(s => (state.byId[s.scene_id] = s));
 
-  $("#cScenes").textContent = state.scenes.length;
-  $("#cCameras").textContent = state.cameras.length;
-  $("#cLive").textContent = state.cameras.filter(c => c.stream.state === "live").length;
-  $("#noScenes").classList.toggle("hidden", state.scenes.length > 0);
-  $("#emptyState").classList.toggle("hidden", state.cameras.length > 0 || state.scenes.length === 0);
+  paintCounters();
 
   // The hub answered, but could not produce part of it. Better to name the
   // broken piece than to let the page look quietly correct.
@@ -266,6 +314,7 @@ async function loadState() {
   renderTree();
   renderFeeds();
   renderMap();
+  refreshCameraJson();
   refreshConsumers();
 }
 
@@ -390,8 +439,12 @@ function selectCamera(uid) {
   state.selectedCamera = state.selectedCamera === uid ? null : uid;
   const cam = state.cameras.find(c => c.uid === uid);
   if (cam) state.selectedScene = cam.scene_id;
+  // Dim everything else while one camera is selected, on the cards and on the
+  // map, so "which one am I looking at" needs no hunting.
+  document.body.classList.toggle("has-selection", !!state.selectedCamera);
   renderTree();
   renderFeeds();
+  renderMap();
   const node = document.getElementById(`feed-${uid}`);
   if (node) node.scrollIntoView({ behavior: "smooth", block: "center" });
   if (cam && state.map) state.map.setView([cam.lat, cam.lon], Math.max(state.map.getZoom(), 14));
@@ -496,6 +549,7 @@ function buildFeed(cam, scene) {
   };
   head.append(
     mk("Edit", "Change placement, aim or field of view", () => openCameraModal(cam)),
+    mk("JSON", "Everything the hub knows about this camera, live", () => openCameraJson(cam.uid)),
     mk("Snapshot", "Download the current frame, named with its timestamp", () => downloadSnapshot(cam)),
     mk("Pause", "", () => togglePause(cam.uid)),
     /* Restarting an mp4 looks a lot like not restarting it, so the button says
@@ -672,6 +726,108 @@ async function syncRestart(sceneId) {
   } catch (e) { toast(e.message, "error"); }
 }
 
+
+/* ------------------------------ camera JSON ----------------------------- */
+/* Every field the hub holds for one camera, as it comes off the wire. It stays
+   open while you work and follows the camera: edit the aim, watch the numbers
+   move. That is also the quickest way to see that an edit really landed. */
+
+function cameraById(uid) {
+  return state.cameras.find(c => c.uid === uid) || null;
+}
+
+/* What a Raspberry Pi node needs in its config file, and nothing else — the
+   exact shape pi_camera_node.py reads (see pi/pose_mock_2.json). Copy this onto
+   the node, restart nothing: the node re-reads the file when it changes. */
+function nodeConfigOf(cam) {
+  const round = (v, d = 6) => Number(Number(v).toFixed(d));
+  return {
+    gps_camera_position: [round(cam.lat), round(cam.lon), round(cam.alt, 1)],
+    azimuth: round(cam.azimuth_deg, 1),
+    elevation: round(cam.elevation_deg, 1),
+    fov_degrees: round(cam.fov_degrees, 1),
+    width: cam.width,
+    height: cam.height,
+    distance: Math.round(cam.range_m),
+  };
+}
+
+function setJsonView(view) {
+  state.jsonView = view;
+  document.querySelectorAll("[data-jsonview]").forEach(t =>
+    t.classList.toggle("active", t.dataset.jsonview === view));
+  refreshCameraJson();
+}
+
+function openCameraJson(uid) {
+  state.jsonCamera = uid;
+  $("#jsonModal").classList.remove("hidden");
+  syncModalOpen();
+  setJsonView(state.jsonView);
+}
+
+function closeCameraJson() {
+  state.jsonCamera = null;
+  $("#jsonModal").classList.add("hidden");
+  syncModalOpen();
+}
+
+function refreshCameraJson() {
+  if (!state.jsonCamera) return;
+  const cam = cameraById(state.jsonCamera);
+  const body = $("#jsonBody");
+  const title = $("#jsonTitle");
+  if (!body || !title) return;
+  if (!cam) {                       // deleted while the view was open
+    title.textContent = "Camera gone";
+    body.textContent = "This camera no longer exists on the hub.";
+    return;
+  }
+  title.textContent = `${cam.camera_id} · ${cam.uid}`;
+
+  if (state.jsonView === "node") {
+    body.textContent = JSON.stringify(nodeConfigOf(cam), null, 2);
+    $("#jsonHint").textContent =
+      "The whole config a Raspberry Pi node needs: save it as the node's " +
+      "config file (CONFIG_FILE / --config-file). The node re-reads it when it " +
+      "changes, so re-aiming a camera needs no restart.";
+    return;
+  }
+
+  /* cone and axis are dozens of generated coordinates: they drown the fields a
+     person came to read. Kept, but folded to a summary. */
+  const shown = { ...cam };
+  if (Array.isArray(shown.cone)) shown.cone = `[${shown.cone.length} points — drawn on the map]`;
+  if (Array.isArray(shown.axis)) shown.axis = `[2 points — drawn on the map]`;
+  body.textContent = JSON.stringify(shown, null, 2);
+  $("#jsonHint").textContent =
+    "Everything the hub holds for this camera, live. The drawn cone and axis " +
+    "are summarised — \u201cCopy with geometry\u201d puts the full arrays on the clipboard.";
+}
+
+async function copyCameraJson(full) {
+  const cam = cameraById(state.jsonCamera);
+  if (!cam) return;
+  const node = state.jsonView === "node";
+  const text = JSON.stringify(node ? nodeConfigOf(cam) : cam, null, 2);
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(node ? "Node config copied — save it as the Pi's config file"
+               : full ? "Full camera JSON copied" : "Camera JSON copied", "ok");
+  } catch (e) {
+    toast("Could not copy: " + e.message, "error");
+  }
+}
+
+/* --------------------------- rendered map views -------------------------- */
+/* A render costs real work on the hub, so a burst of edits redraws once. */
+let staticMapTimer = null;
+function scheduleStaticMap() {
+  if (state.mapMode === "live") return;
+  clearTimeout(staticMapTimer);
+  staticMapTimer = setTimeout(refreshStaticMap, 600);
+}
+
 /* --------------------------------- map ---------------------------------- */
 function initMap() {
   if (typeof L === "undefined") {
@@ -679,15 +835,30 @@ function initMap() {
       '<div style="padding:40px;text-align:center;color:#7488a3">Leaflet could not load. Use the rendered views instead.</div>';
     return;
   }
-  state.map = L.map("map", { zoomControl: true }).setView([47.9, 1.9], 12);
-  // Tiles go through the hub's own proxy, not directly to OSM, so:
-  // - the browser and the rendered views share one on-disk cache
-  // - rate limiting and HTTP caching are handled once, server-side
-  // - clicking Render 3D when you've already panned around costs no OSM requests
-  L.tileLayer("/api/tiles/{z}/{x}/{y}.png", {
+  state.map = L.map("map", {
+    zoomControl: true,
+    // Redraw once the pan settles instead of on every animation frame: the
+    // map arrives sooner and asks for far fewer tiles on the way.
+    preferCanvas: true,
+  }).setView([47.9, 1.9], 12);
+
+  /* Tiles normally go through the hub's own proxy, so the browser and the
+     rendered views share one on-disk cache. That only helps while the hub can
+     actually fetch tiles. When it cannot (no OSM_USER_AGENT, offline, backed
+     off), every proxied tile is a request to the hub that ends in a redirect
+     to the tile server: two round trips each, dozens per pan, all queueing on
+     the hub's worker threads. Then we go straight to the source. */
+  const direct = !S.tile_proxy && S.tile_url;
+  L.tileLayer(direct ? S.tile_url : "/api/tiles/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    attribution: "&copy; OpenStreetMap contributors",
+    attribution: S.tile_attribution || "&copy; OpenStreetMap contributors",
+    updateWhenZooming: false,
+    keepBuffer: 3,
+    crossOrigin: true,
   }).addTo(state.map);
+  if (direct) {
+    console.info("hub cannot serve tiles itself; loading them directly from", S.tile_url);
+  }
   state.layers = L.layerGroup().addTo(state.map);
   state.map.on("click", onMapClick);
   installDrawHandlers();
@@ -697,6 +868,11 @@ function renderMap() {
   if (!state.map || !state.layers) return;
   state.layers.clearLayers();
   const bounds = [];
+  /* While picking, every drawn shape steps out of the way. Leaflet swallows a
+     click that lands on an interactive layer, and the scene square covers the
+     very ground you are trying to click, so picking a position or an aim point
+     inside a scene did nothing at all. */
+  const pickable = !state.picking;
 
   for (const scene of state.scenes) {
     const colour = scene.colour;
@@ -710,6 +886,7 @@ function renderMap() {
         opacity: dim ? 0.35 : 0.95,
         fillOpacity: dim ? 0.03 : 0.08,
         dashArray: "6 4",
+        interactive: pickable,
       }).addTo(state.layers).bindTooltip(
         `${esc(scene.name)} · ${Math.round(scene.size)} m cube`, { sticky: true }
       ).on("click", () => selectScene(scene.scene_id));
@@ -717,15 +894,22 @@ function renderMap() {
     }
 
     for (const cam of camerasOfScene(scene.scene_id)) {
+      /* One camera selected: it gets the full-strength colour and everything
+         else steps back, so the wedge you are working on is unmistakable. */
+      const picked = state.selectedCamera === cam.uid;
+      const faded = dim || (state.selectedCamera && !picked);
+
       /* Which way it looks and how wide. A camera pointing straight up has no
          bearing, so its wedge opens into a full disc, dashed to say so. */
       if (state.showCones && cam.cone && cam.cone.length > 2) {
         L.polygon(cam.cone, {
-          color: colour,
-          weight: 3,
-          opacity: dim ? 0.45 : 1,
-          fillOpacity: dim ? 0.08 : 0.3,
+          color: picked ? "#ffffff" : colour,
+          fillColor: colour,
+          weight: picked ? 4 : 3,
+          opacity: picked ? 1 : faded ? 0.28 : 0.85,
+          fillOpacity: picked ? 0.45 : faded ? 0.05 : 0.22,
           dashArray: cam.vertical ? "8 6" : null,
+          interactive: pickable,
         }).addTo(state.layers).bindTooltip(
           cam.vertical
             ? `${esc(cam.camera_id)} — straight up, ${Math.round(cam.range_m)} m`
@@ -739,7 +923,11 @@ function renderMap() {
         const d = Math.abs(cam.axis[0][0] - cam.axis[1][0]) + Math.abs(cam.axis[0][1] - cam.axis[1][1]);
         if (d > 1e-7) {
           L.polyline(cam.axis, {
-            color: colour, weight: 3, opacity: dim ? 0.5 : 1, dashArray: "8 5",
+            color: picked ? "#ffffff" : colour,
+            weight: picked ? 4 : 3,
+            opacity: picked ? 1 : faded ? 0.3 : 0.9,
+            dashArray: "8 5",
+            interactive: false,     // a thin line is never a click target
           }).addTo(state.layers);
         }
       }
@@ -747,12 +935,13 @@ function renderMap() {
       const marker = L.marker([cam.lat, cam.lon], {
         icon: L.divIcon({
           className: "",
-          html: `<div class="cam-marker${state.selectedCamera === cam.uid ? " active" : ""}"
+          html: `<div class="cam-marker${picked ? " active" : faded ? " faded" : ""}"
                       style="background:${colour};color:${colour}"></div>`,
           iconSize: [16, 16],
           iconAnchor: [8, 8],
         }),
         title: cam.camera_id,
+        interactive: pickable,
       }).addTo(state.layers);
 
       marker.bindPopup(
@@ -845,25 +1034,32 @@ function onMapClick(ev) {
   const scene = state.byId[sceneId];
   if (!scene) return;
   const world = latlonToScene(scene, ev.latlng.lat, ev.latlng.lng);
+
   if (state.picking === "position") {
     $("#camLat").value = ev.latlng.lat.toFixed(6);
     $("#camLon").value = ev.latlng.lng.toFixed(6);
-    toast("Position set", "ok");
-  } else {
-    // aim: bearing from where the camera stands to where you clicked
-    const here = latlonToScene(scene,
-      parseFloat($("#camLat").value) || scene.origin.lat,
-      parseFloat($("#camLon").value) || scene.origin.lon);
-    const dx = world[0] - here[0], dy = world[1] - here[1];
-    const az = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
-    $("#camAz").value = az.toFixed(0);
-    $("#camRange").value = Math.round(Math.hypot(dx, dy));
-    toast(`Bearing set to ${az.toFixed(0)}°`, "ok");
+    stopPicking(`Position set to ${ev.latlng.lat.toFixed(5)}, ${ev.latlng.lng.toFixed(5)} `
+                + "— press Save changes to apply it");
+    return;
   }
-  state.picking = null;
-  $("#camModal").classList.remove("hidden");
-  document.body.classList.add("modal-open");
-  $("#map").classList.remove("picking");
+
+  // aim: bearing and distance from where the camera stands to where you clicked
+  const here = latlonToScene(scene,
+    parseFloat($("#camLat").value) || scene.origin.lat,
+    parseFloat($("#camLon").value) || scene.origin.lon);
+  const dx = world[0] - here[0], dy = world[1] - here[1];
+  const distance = Math.round(Math.hypot(dx, dy));
+  if (distance < 1) {
+    stopPicking("That is where the camera stands — click the spot it should watch");
+    return;
+  }
+  const az = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+  $("#camAz").value = az.toFixed(0);
+  $("#camRange").value = distance;
+  /* Elevation is deliberately left alone: these cameras watch a cube of sky,
+     so the tilt is a decision, not something to infer from a ground click. */
+  stopPicking(`Aim set: bearing ${az.toFixed(0)}°, range ${distance} m `
+              + `(elevation stays ${$("#camEl").value || 0}°) — press Save changes`);
 }
 
 /* Mirror of Scene.latlon_to_world, so picking on the map agrees with the hub. */
@@ -1027,6 +1223,11 @@ function openCameraModal(cam = null, sceneId = null) {
   $("#camAz").value = cam ? Math.round(cam.azimuth_deg) : 0;
   $("#camEl").value = cam ? Math.round(cam.elevation_deg) : 0;
   $("#camRange").value = cam && cam.range_m ? Math.round(cam.range_m) : "";
+  /* An empty box does not mean "no range", it means "let the scene decide".
+     Say which number that is, so leaving it blank is an informed choice. */
+  $("#camRange").placeholder = scene0
+    ? `scene sized (~${Math.round(scene0.size / 2)} m)`
+    : "scene sized";
   if (cam && cam.video) videos.value = cam.video;
   setCamKind(cam ? cam.kind : "remote");
 
@@ -1063,16 +1264,29 @@ async function saveCamera() {
     body.url = $("#camUrl").value.trim();
     if (!body.url && !state.editingCamera) return toast("Give the node address", "error");
   } else {
-    body.video = $("#camVideo").value;
+    /* Only send a file the folder actually holds. The select shows a
+       placeholder line when source_mp4 is empty, and sending that as a
+       filename made the hub reject the whole save — so an edit to the range or
+       the aim vanished because of an unrelated missing video. */
+    const chosen = $("#camVideo").value;
+    if (state.videos.includes(chosen)) body.video = chosen;
+    else if (!state.editingCamera) return toast("No video file to attach — put one in source_mp4", "error");
   }
 
   try {
     if (state.editingCamera) {
       body.camera_id = $("#camId").value.trim() || state.editingCamera.camera_id;
-      await api(`/api/cameras/${encodeURIComponent(state.editingCamera.uid)}`, {
+      const saved = await api(`/api/cameras/${encodeURIComponent(state.editingCamera.uid)}`, {
         method: "PATCH", body: JSON.stringify(body),
       });
-      toast("Camera updated", "ok");
+      /* Read the result back rather than claiming success: what the hub says
+         it stored is the only proof that a range or a bearing actually took. */
+      toast(
+        `${saved.camera_id} saved — bearing ${Math.round(saved.azimuth_deg)}°, ` +
+        `${Math.round(saved.elevation_deg)}° up, fov ${Math.round(saved.fov_degrees)}°, ` +
+        `range ${Math.round(saved.range_m)} m`,
+        "ok"
+      );
     } else {
       body.camera_id = $("#camId").value.trim();
       const created = await api(`/api/scenes/${sceneId}/cameras`, {
@@ -1093,7 +1307,30 @@ function pickOnMap(what) {
   syncModalOpen();
   $("#map").classList.add("picking");
   setMapMode("live");
-  toast(what === "position" ? "Click where the camera stands" : "Click what it should look at");
+  renderMap();                    // redraw with the shapes out of the way
+  showPickBanner(what);
+}
+
+/* A toast fades after five seconds; picking can take longer than that to line
+   up, and a mode you cannot see you are in is a trap. This stays until you
+   click, or press Escape, or press Cancel. */
+function showPickBanner(what) {
+  const banner = $("#pickBanner");
+  if (!banner) return;
+  $("#pickBannerText").textContent = what === "position"
+    ? "Click where the camera stands."
+    : "Click what the camera should look at — this sets its bearing and range.";
+  banner.classList.remove("hidden");
+}
+
+function stopPicking(message) {
+  state.picking = null;
+  $("#pickBanner")?.classList.add("hidden");
+  $("#map").classList.remove("picking");
+  $("#camModal").classList.remove("hidden");
+  document.body.classList.add("modal-open");
+  renderMap();                    // shapes clickable again
+  if (message) toast(message, "ok");
 }
 
 /* ----------------------------- rendered views ---------------------------- */
@@ -1245,11 +1482,19 @@ asyncio.run(main())`;
   document.querySelectorAll("[data-mapmode]").forEach(t => t.onclick = () => setMapMode(t.dataset.mapmode));
   document.querySelectorAll("[data-camkind]").forEach(t => t.onclick = () => setCamKind(t.dataset.camkind));
 
+  document.querySelectorAll("[data-jsonview]").forEach(t => t.onclick = () => setJsonView(t.dataset.jsonview));
+  $("#btnCancelPick").onclick = () => stopPicking("Picking cancelled");
+  $("#btnJsonClose").onclick = closeCameraJson;
+  $("#btnJsonCopy").onclick = () => copyCameraJson(false);
+  $("#btnJsonCopyFull").onclick = () => copyCameraJson(true);
+
   document.addEventListener("keydown", ev => {
     if (ev.key !== "Escape") return;
     if (state.drawing) return stopDrawing();
+    if (state.picking) return stopPicking("Picking cancelled");
     $("#sceneModal").classList.add("hidden");
     $("#camModal").classList.add("hidden");
+    closeCameraJson();
     syncModalOpen();
   });
 }
@@ -1268,5 +1513,16 @@ initMap();
 wire();
 connectWs();
 loadState();
-setInterval(loadState, 10000);
+
+/* Scenes and cameras arrive over the websocket the moment they change. This
+   loop is only for what that socket does not carry — the video list, the
+   pause-all flag, the basemap warning, connected consumers. When the socket is
+   down it is also the only thing keeping the page current, so it speeds up. */
+setInterval(() => {
+  const live = ws && ws.readyState === WebSocket.OPEN;
+  const due = live ? 8000 : 2000;
+  if (Date.now() - (state.lastPoll || 0) < due) return;
+  state.lastPoll = Date.now();
+  loadState();
+}, 1000);
 setInterval(() => Object.values(state.telemetry).forEach(paintTimebase), 500);

@@ -107,6 +107,22 @@ class SceneSource(ABC):
         """Rays: ``{"from": [lng,lat,alt], "to": [lng,lat,alt], "color": [r,g,b,a]}``."""
 
     # -- optional ---------------------------------------------------------
+    def scene_areas(self) -> list[dict[str, Any]]:
+        """The watched area itself, one record per scene::
+
+            {"scene_id": str,
+             "name":     str,
+             "polygon":  [[lng, lat], ...],   # closed ring, ground footprint
+             "height":   float,               # top of the watched box, metres
+             "base":     float,               # its floor, metres
+             "color":    [r, g, b]}
+
+        This is what tells a viewer *where the system is looking* before a
+        single camera is drawn. Returning ``[]`` (the default) simply means the
+        source has no defined area and the layer draws nothing.
+        """
+        return []
+
     def frustum_volumes(self) -> list[dict[str, Any]]:
         """Solid frustums, used by the overlap layer (frustum_overlap.py).
 

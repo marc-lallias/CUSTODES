@@ -1,0 +1,13 @@
+{
+    "gps_camera_position": [
+        47.9012,
+        1.9034,
+        118.0
+    ],
+    "azimuth": 215.0,
+    "elevation": 25.0,
+    "fov_degrees": 78.0,
+    "width": 1280,
+    "height": 720,
+    "distance": 2000
+}

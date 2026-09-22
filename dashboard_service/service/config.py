@@ -58,6 +58,26 @@ class Config:
     # underneath is sized in pixels, so cameras stay visible when zoomed out.
     CAMERA_DOME_M = float(os.environ.get("CAMERA_DOME_M", "18"))
 
+    # --- Camera hub (live scenes + cameras) ----------------------------
+    # The hub (camera_service) is the source of truth for scenes and camera
+    # poses. When enabled, the dashboard opens a websocket to it at startup,
+    # imports everything, and re-imports whenever the hub says something
+    # changed — no polling, no JSON files to copy around.
+    #
+    # HUB_WS_URL host, as seen FROM THIS SERVICE: localhost on the same machine,
+    # the hub's LAN IP from another machine, the compose service name ("hub")
+    # from a sibling container. Never 0.0.0.0 — that is only what it listens on.
+    HUB_ENABLED = os.environ.get("HUB_ENABLED", "1").lower() not in ("0", "false", "no", "")
+    HUB_WS_URL = os.environ.get("HUB_WS_URL", "ws://localhost:8765")
+    # Same host, REST port. Used to build per-camera MJPEG/snapshot URLs.
+    HUB_HTTP_URL = os.environ.get("HUB_HTTP_URL", "http://localhost:8080")
+    # Delay between reconnection attempts while the hub is unreachable.
+    HUB_RECONNECT_S = float(os.environ.get("HUB_RECONNECT_S", "5"))
+    # Socket timeout for the MJPEG/snapshot proxy. A live feed sends frames
+    # continuously, so this doubles as a stall detector: a stream that goes
+    # this long without a byte is dropped and the card says so.
+    HUB_STREAM_TIMEOUT_S = float(os.environ.get("HUB_STREAM_TIMEOUT_S", "20"))
+
     # --- Video previews -----------------------------------------------
     # Folder (relative to the app, or absolute) holding per-camera clips.
     # Mounted as a volume in docker-compose.yml. Files are matched to cameras

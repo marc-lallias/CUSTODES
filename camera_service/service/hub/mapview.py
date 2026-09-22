@@ -370,6 +370,52 @@ class TileCache:
         crop = mosaic.crop((left, top, min(right, mosaic.width), min(bottom, mosaic.height)))
         return crop, zoom, got
 
+    def get_bytes(self, z: int, x: int, y: int) -> bytes | None:
+        """The tile as stored PNG bytes, for handing straight to a browser.
+
+        ``get`` exists for the renderer, which wants an image to paste. Serving
+        the browser meant decoding that PNG and encoding another one for every
+        tile of every pan; this reads the cache file instead and only falls back
+        to the decode path when the file is missing after a fetch.
+        """
+        n = 1 << z
+        if not (0 <= y < n):
+            return None
+        png_path, meta_path = self._paths(z, x % n, y)
+        cached = png_path.exists() and self._read_meta(meta_path).get("fresh_until", 0) > time.time()
+        if not cached:
+            # not cached, or stale: the normal path fetches and writes the file
+            if self.get(z, x, y) is None:
+                return None
+        try:
+            data = png_path.read_bytes()
+        except OSError:
+            return None
+        if cached:
+            # counted here too, or the stats would call every browser tile a
+            # miss while it was being served from disk in a millisecond
+            self.from_cache += 1
+        return data
+
+    def usable_by_server(self) -> bool:
+        """Can the hub itself fetch tiles right now?
+
+        False means every proxied tile ends in a redirect, so the browser is
+        better off going to the tile server directly — see the console's map.
+        """
+        if self.offline:
+            return False
+        if self.blocked and time.time() < self.blocked_until:
+            return False
+        return not (self._is_osm and not self.user_agent)
+
+    def url_template(self) -> str:
+        """The upstream tile URL, in Leaflet's {z}/{x}/{y} form."""
+        return TILE_URL
+
+    def attribution(self) -> str:
+        return ATTRIBUTION
+
     def upstream_url(self, z: int, x: int, y: int) -> str | None:
         """Where the browser should go when the hub could not fetch it itself."""
         n = 1 << z

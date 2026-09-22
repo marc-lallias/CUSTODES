@@ -34,10 +34,17 @@ class Dashboard:
         # would quietly construct a default map and drop every option the app
         # configured at startup.
         self.map_options = map_options or {}
+        # What the sidebar shows as "currently on the map". Kept here because
+        # the map itself only knows geometry, not where it came from.
+        self.scene_info: dict[str, Any] = {"label": "Demo scene", "source": "demo"}
 
-    def set_scene(self, scene: SceneSource) -> None:
-        """Replace the underlying scene (used by JSON import)."""
+    def set_scene(self, scene: SceneSource, label: str | None = None,
+                  source: str | None = None) -> None:
+        """Replace the underlying scene (hub selection, or a file import)."""
         self.map = PyDeckMap(scene, **self.map_options)
+        if label or source:
+            self.scene_info = {"label": label or self.scene_info["label"],
+                               "source": source or self.scene_info["source"]}
 
     def toggle(self, name: str, visible: bool) -> list[dict[str, Any]]:
         """Flip one category and return the new set of visible layers."""
@@ -52,6 +59,8 @@ class Dashboard:
         """Everything a freshly connected client needs to render the scene."""
         return {
             "state": self.state.to_dict(),
+            # Which scene is on the map, and who put it there.
+            "scene_info": self.scene_info,
             "layers": self.active_layers(),
             "view": self.map.view_state(),
             "center": self.map.scene.center(),

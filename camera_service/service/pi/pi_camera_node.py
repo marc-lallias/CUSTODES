@@ -227,6 +227,7 @@ class Grabber:
         self.capture: Capture | None = None
         self.seq = 0
         self.quality = args.quality
+        self.fmt = getattr(args, "format", "jpeg")
         self.fps = args.fps
         self.subscribers: set[asyncio.Queue] = set()
         self.frames = 0
@@ -282,10 +283,21 @@ class Grabber:
             if self.args.max_width and frame.shape[1] > self.args.max_width:
                 scale = self.args.max_width / frame.shape[1]
                 frame = cv2.resize(frame, (self.args.max_width, int(frame.shape[0] * scale)))
-            ok, buf = await loop.run_in_executor(
-                None,
-                lambda f=frame: cv2.imencode(".jpg", f, [int(cv2.IMWRITE_JPEG_QUALITY), self.quality]),
-            )
+            # encode the frame. jpeg = small + lossy (default); png = lossless,
+            # bigger; raw = uncompressed BGR bytes, every pixel exactly, biggest.
+            if self.fmt == "raw":
+                payload = frame.tobytes()
+                ok = True
+            elif self.fmt == "png":
+                ok, buf = await loop.run_in_executor(
+                    None, lambda f=frame: cv2.imencode(".png", f))
+                payload = bytes(buf) if ok else b""
+            else:
+                ok, buf = await loop.run_in_executor(
+                    None,
+                    lambda f=frame: cv2.imencode(".jpg", f, [int(cv2.IMWRITE_JPEG_QUALITY), self.quality]),
+                )
+                payload = bytes(buf) if ok else b""
             if not ok:
                 self.errors += 1
                 continue
@@ -303,10 +315,11 @@ class Grabber:
                 "media_pts": media_pts,
                 "width": int(frame.shape[1]),
                 "height": int(frame.shape[0]),
-                "format": "jpeg",
+                "channels": int(frame.shape[2]) if frame.ndim == 3 else 1,
+                "format": self.fmt,
                 "extra": {**extra, "node": self.args.camera_id, "backend": self.capture.name},
             }
-            message = pack_frame({k: v for k, v in header.items() if v is not None}, bytes(buf))
+            message = pack_frame({k: v for k, v in header.items() if v is not None}, payload)
             for q in list(self.subscribers):
                 if q.full():
                     try:
@@ -382,6 +395,7 @@ class Grabber:
             "monotonic": time.monotonic(),
             "fps": self.fps,
             "quality": self.quality,
+            "format": self.fmt,
             "frames": self.frames,
             "errors": self.errors,
             "config": self.config(),
@@ -481,6 +495,8 @@ def parse_args(argv=None):
     p.add_argument("--max-width", type=int, default=int(env("MAX_WIDTH", 1280)))
     p.add_argument("--fps", type=float, default=float(env("FPS", 15)))
     p.add_argument("--quality", type=int, default=int(env("QUALITY", 80)))
+    p.add_argument("--format", choices=["jpeg", "png", "raw"], default=env("FORMAT", "jpeg"),
+                   help="jpeg=lossy (default); png=lossless; raw=uncompressed BGR (every pixel)")
     p.add_argument("--config-file", default=env("CONFIG_FILE"),
                    help="JSON file holding this camera's pose; re-read when it changes")
     p.add_argument("--azimuth", type=float, default=_envf("AZIMUTH"),

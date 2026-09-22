@@ -18,20 +18,24 @@ web_dashboard/
 ├── config.py           # env-based config (host, port, GeoServer, terrain, video)
 ├── models.py           # LayerState + LayerSpec (shared server/client vocabulary)
 ├── scene_source.py     # SceneSource interface + DemoSceneSource  ← integration point #1 (data)
+├── scene_json_source.py# JsonSceneSource: a scene.json + camera JSONs
+├── hub_client.py       # live websocket link to the camera hub (reconnecting)
+├── hub_source.py       # hub scenes/cameras → SceneSource (via JsonSceneSource)
 ├── py_deck_map.py      # PyDeckMap: geometry → deck.gl LayerSpecs  ← integration point #2 (rendering)
 ├── dashboard.py        # Dashboard: owns state, builds snapshots/updates
 ├── socket_events.py    # WebSocket handlers (connect, toggle_layer, start/stop_sphere)
 ├── realtime.py         # SpherePusher: server → client live push (computed in Python)
 ├── geoserver_client.py # optional: pull GeoServer WFS features as a deck.gl layer
 ├── templates/
-│   └── index.html      # sidebar (Layers / Environment / Compute) + map
+│   └── index.html      # sidebar (Scene / Cameras / Layers / Environment) + map
 ├── static/
 │   ├── css/dashboard.css
 │   └── js/
 │       ├── deck_layers.js   # LayerSpec → deck.gl layer (incl. 3D sphere mesh)
 │       └── dashboard.js     # map init, terrain, GeoServer, sockets, live push
 ├── tests/
-│   └── manual_push_test.py  # runnable check for the server → client push
+│   ├── manual_push_test.py  # runnable check for the server → client push
+│   └── hub_import_test.py   # runnable check of the camera-hub import
 ├── requirements.txt
 ├── Dockerfile
 ├── docker-compose.yml
@@ -84,6 +88,168 @@ Open **http://localhost:5000**.
 Only the web app runs. The `./videos` folder is mounted read-only at
 `/app/videos`, ready for the camera-preview feature — no rebuild needed when
 you add clips later.
+
+---
+
+## Live import from the camera hub
+
+The camera hub (`camera_service`) owns the real scenes and camera poses. On
+startup the dashboard opens a websocket to it, asks once for everything, and
+then re-imports whenever the hub reports a change — a camera added, moved,
+paused or removed shows up on the map within a second, with no polling and no
+page reload. Open dashboards are updated by the same `scene_reloaded` broadcast
+the file import uses.
+
+```bash
+pip install -r requirements.txt          # brings in `websockets`
+HUB_WS_URL=ws://localhost:8765 python app.py
+```
+
+| variable | default | meaning |
+|---|---|---|
+| `HUB_ENABLED` | `1` | set `0` to ignore the hub entirely |
+| `HUB_WS_URL` | `ws://localhost:8765` | the hub's websocket API |
+| `HUB_HTTP_URL` | `http://localhost:8080` | its REST port, used to build each camera's MJPEG/snapshot URL |
+| `HUB_RECONNECT_S` | `5` | delay between reconnection attempts |
+
+The host is the hub **as seen from this service**: `localhost` on the same
+machine, its LAN IP from another, the compose service name from a sibling
+container. Never `0.0.0.0`.
+
+`GET /api/hub` says whether the link is up and what came in last:
+
+```json
+{"connected": true, "updates": 3, "last_error": null,
+ "scene": {"scenes": [{"scene_id": "scene_77da73b5", "name": "North approach", "cameras": 3}],
+           "cameras": [{"id": "cam_05d57122", "name": "north_east", "kind": "file", "state": "live"}]}}
+```
+
+### Picking a scene
+
+The sidebar starts with the **Scene** panel, which answers "what am I looking
+at, and what else could I look at?".
+
+```
+Scene
+  ● North approach                    <- what is on the map
+    3 cameras · 3 streaming · 4.0 km box
+  [ Import scene ]  [ Fit scene ]
+  ┌ pick a scene to put it on the map ─────────┐
+  │ ● North approach  3 cameras · 3 live · 4 km │
+  │ ● South gate      2 cameras · 800 m     load│
+  │   All scenes      2 scenes · 5 cameras  load│
+  └─────────────────────────────────────────────┘
+  + Add scene from files
+```
+
+**Import scene** lists what the hub is offering. Choosing one puts it on the
+map: its watched area as a shaded footprint (and the box above it, when the map
+is pitched), its cameras, their frustums, and the first few live streams pinned
+to the cameras they come from. The map flies there; the picker closes.
+
+Everyone watching the dashboard follows the choice — the server rebuilds the
+scene and broadcasts it, so two people never argue about which scene is on
+screen. **All scenes** shows every hub scene at once, which is also the state
+the dashboard starts in.
+
+**Add scene from files** is the old route, folded into a drawer: a `scene.json`
+plus camera JSONs, loaded by hand. Doing that suspends the hub — it keeps
+reporting, and the picker keeps listing its scenes, but it stops replacing the
+map behind your back until you pick a hub scene again.
+
+What the import does, and where:
+
+- **`hub_source.py:HubImport`** — what the hub has said and which scene is
+  chosen. Both the background refresh and the picker build their scene through
+  it, so a click and an update cannot disagree.
+- **`socket_events.py:publish_scene`** — the single road to the map. Every
+  reload (hub refresh, picker, file import) goes through it and carries who did
+  it and whether to move the map: a person picking a scene gets flown there, a
+  background refresh of the scene already on screen does not.
+- **`hub_client.py`** — the connection. A daemon thread, reconnecting, that
+  calls back with each fresh `list` reply. It never subscribes to frames: only
+  the scene and the poses are wanted, and registry events are broadcast to every
+  client regardless.
+- **`hub_source.py`** — the translation. Hub shapes become the dashboard's
+  scene/camera JSON and are fed to `JsonSceneSource`, so hub data goes through
+  exactly the same frustum, overlap and voxel-grid code as a hand-written
+  `scene.json`. A camera's `gps` fixes its position and `range_m` its reach;
+  everything the hub derives (`enu`, `cone`, `axis`) is recomputed here so the
+  drawing and the analysis cannot disagree.
+
+A camera's stable `uid` becomes its dashboard id, its scene-local label becomes
+the display name, and each record also carries `scene`, `kind`, `enabled`,
+`stream_state`, `stream_url` and `hub_stream_url`. File-backed cameras report
+the mp4 they play, so `/api/videos` matches previews by name instead of
+guessing.
+
+### Watching a camera
+
+The **Cameras** panel lists everything in the current scene: colour chip, name,
+position and — for hub cameras — whether it is actually streaming. **Show
+streams** pins every live feed to the map at once; **Hide streams** clears them.
+
+Press **▶** on a camera row and its picture is pinned to that camera on the map.
+For a hub camera that is the **live MJPEG feed**, straight from the hardware; a
+badge in the card header shows what the hub says about it (`live`,
+`reconnecting`, `paused`). When the camera also has a recorded clip, **⇄**
+switches between the two.
+
+The browser fetches the stream from *this* service, not the hub:
+
+```
+<img src="/api/cameras/<uid>/stream.mjpg">   → proxied to HUB_HTTP_URL
+<img src="/api/cameras/<uid>/snapshot.jpg">  → one frame
+```
+
+That keeps the card same-origin — no CORS, no mixed content — and means the hub
+only has to be reachable from the dashboard, not from every browser on the
+network. Only uids the hub reported are proxied, so the endpoint can't be used
+to reach the rest of the hub's API. `HUB_STREAM_TIMEOUT_S` (default 20 s) drops
+a feed that stops sending, and the card says why.
+
+Live cards survive hub updates: a pose change re-imports the scene without
+restarting the stream or moving the map, and a card only closes when its camera
+actually disappears.
+
+If the hub is down the dashboard still starts, keeps retrying in the background,
+and shows whatever `default_load/` held. If `websockets` isn't installed the
+import is skipped and the log says so.
+
+---
+
+## Layers, and what they cost
+
+The map has to stay smooth while a detector streams voxels into it, so each
+layer is built to be cheap in the way that matters for it.
+
+**Frustum overlap** — which grid cubes 2+ cameras can both see. The count is
+computed over the cubes inside the frustums' bounding box, in one vectorised
+pass per camera (numpy, which pydeck already brings in; there is a pure-Python
+fallback that produces identical output). Cubes stacked with the *same* count
+leave as one taller column, so a solid region is one record instead of thirty —
+the same picture for a tenth of the payload. On the 4 km demo scene: 2 079
+covered cells become 219 columns, 23 KB instead of ~220 KB.
+
+It is also **computed only when the layer is switched on**. The colour key
+doesn't depend on the analysis, so the sidebar can show it either way; the cube
+count appears once you switch it on. Before, every hub update re-ran the
+analysis for a layer nobody was looking at — a scene rebuild is now 0.5 ms
+instead of ~9 ms, several times a minute.
+
+**Live detections** — pushed from the detection server (`send_voxels.py`), a
+`voxel_update` at a few Hz. The browser rebuilds *only* the layer that changed:
+deck.gl layers are cached by the spec object they were built from, and handing
+back the same instance tells deck.gl nothing changed. A voxel frame no longer
+re-uploads the frustums, the scene box and the camera domes.
+
+**Depth and translucency** — anything see-through (the scene footprint, the box
+edges, the frustum hulls) is drawn without writing to the depth buffer.
+Otherwise the near wall of the scene box silently hides everything inside it as
+soon as you look from outside the box — cameras included. The camera *pins* go
+one further and ignore depth entirely: a marker you can't find is not a marker.
+The 3D dome under each pin keeps normal depth, so close-up the geometry still
+reads correctly.
 
 ---
 

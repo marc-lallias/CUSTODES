@@ -3,10 +3,19 @@ Flask>=3.0,<4
 Flask-SocketIO>=5.3,<6
 simple-websocket>=1.0      # enables the WebSocket transport in threading mode
 
+# Client for the camera hub's websocket API (hub_client.py). Without it the
+# dashboard still runs; the hub import is skipped and says so in the log.
+websockets>=10.4
+
 # Used by your real PyDeckMap data-building code (see py_deck_map.py).
 # The demo path builds layer specs directly and does not import it, but your
 # integration almost certainly will.
 pydeck>=0.8
+
+# Used directly by frustum_overlap.py to count camera coverage over the voxel
+# grid in one pass. pydeck already depends on it; named here because this code
+# imports it. Missing it is not fatal — there is a pure-Python fallback.
+numpy>=1.21
 
 # For the manual push test only (tests/manual_push_test.py). Installs the
 # Socket.IO *client*. Not needed to run the app itself.

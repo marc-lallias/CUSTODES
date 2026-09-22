@@ -66,6 +66,11 @@ class Settings:
         self.jpeg_quality = env_int("JPEG_QUALITY", 80)
         self.max_fps = env_float("MAX_FPS", None)
         self.max_width = env_int("MAX_WIDTH", 1280)
+        # Waitress worker threads. Every open MJPEG stream holds one for as
+        # long as the viewer watches, so this is not "how many requests at
+        # once" but "how many viewers plus requests at once". At the old 16, a
+        # dozen open feeds left nothing for the API and the console froze.
+        self.http_threads = env_int("HTTP_THREADS", 64)
         self.map_offline = env_bool("MAP_OFFLINE", False)
         self.map_cache_ttl = env_float("MAP_CACHE_TTL", 20.0)
         self.use_pyvista = env_bool("USE_PYVISTA", True)
@@ -79,6 +84,7 @@ class Settings:
             "ws_port": self.ws_port,
             "ws_public_url": self.ws_public_url or f"ws://<host>:{self.ws_port}",
             "map_cache_ttl": self.map_cache_ttl,
+            "http_threads": self.http_threads,
         }
 
 
@@ -145,7 +151,7 @@ async def main() -> None:
                 app,
                 host=settings.http_host,
                 port=settings.http_port,
-                threads=16,
+                threads=settings.http_threads,
                 channel_timeout=600,
                 clear_untrusted_proxy_headers=True,
                 _quiet=True,

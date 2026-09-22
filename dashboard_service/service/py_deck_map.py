@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from frustum_overlap import FrustumOverlap
+from frustum_overlap import FrustumOverlap, palette_legend
 from models import LayerSpec, LayerState
 from scene_source import SceneSource
 from voxel_grid import CELL_M, VoxelGrid
@@ -128,6 +128,8 @@ class PyDeckMap:
         the toggle only gates whether that push happens.
         """
         builders = {
+            # First, so the watched area is drawn under everything else.
+            "scene": self._scene_area,
             "frustums": self._frustums,
             "overlap": self._overlap,
             "rays": self._rays,
@@ -163,6 +165,88 @@ class PyDeckMap:
     # per-record fields (getPath, getElevation, ...) are wired in
     # deck_layers.js; props here override or supplement them.
 
+    def _scene_area(self):
+        """The watched box: a shaded footprint plus the box edges above it.
+
+        This is the answer to "where is this system looking?", and it is drawn
+        before any camera so the cameras read as being *inside* something.
+        Nothing here writes to the depth buffer — see the note on the edges
+        below; a scene outline that hides the scene is worse than no outline.
+        """
+        areas = self.scene.scene_areas() or []
+        if not areas:
+            return []
+
+        ground = [
+            {
+                "polygon": a["polygon"],
+                "color": (a.get("color") or [255, 176, 46]) + [30],
+                "line_color": (a.get("color") or [255, 176, 46]) + [230],
+                "scene_id": a.get("scene_id"),
+                "name": a.get("name"),
+            }
+            for a in areas
+        ]
+        # The box above the footprint, drawn as edges rather than a solid.
+        # A translucent extruded polygon writes to the depth buffer, so from
+        # any viewpoint outside the box its near wall silently swallowed the
+        # cameras, frustums and voxels inside it. Lines don't, and 5 paths per
+        # scene cost nothing.
+        edges: list[dict[str, Any]] = []
+        for area in areas:
+            ring = area["polygon"]
+            top = float(area.get("height", 0.0))
+            base = float(area.get("base", 0.0))
+            if top <= base or len(ring) < 3:
+                continue
+            colour = (area.get("color") or [255, 176, 46]) + [110]
+            edges.append(
+                {
+                    "path": [[lng, lat, top] for lng, lat in ring],
+                    "color": colour,
+                    "scene_id": area.get("scene_id"),
+                }
+            )
+            for lng, lat in ring[:-1]:      # ring is closed; skip the repeat
+                edges.append(
+                    {
+                        "path": [[lng, lat, base], [lng, lat, top]],
+                        "color": colour,
+                        "scene_id": area.get("scene_id"),
+                    }
+                )
+
+        return [
+            LayerSpec(
+                id="scene-area",
+                deck_type="PolygonLayer",
+                data=ground,
+                props={
+                    "filled": True,
+                    "stroked": True,
+                    "extruded": False,
+                    "lineWidthUnits": "pixels",
+                    "getLineWidth": 2,
+                    "lineWidthMinPixels": 2,
+                    "pickable": True,
+                    # Translucent: draw it, but don't let it hide what's inside.
+                    "parameters": {"depthWriteEnabled": False},
+                },
+            ),
+            LayerSpec(
+                id="scene-box",
+                deck_type="PathLayer",
+                data=edges,
+                props={
+                    "widthUnits": "pixels",
+                    "getWidth": 1.5,
+                    "widthMinPixels": 1,
+                    "opacity": 0.9,
+                    "parameters": {"depthWriteEnabled": False},
+                },
+            ),
+        ]
+
     def _frustums(self):
         """PathLayer (edges) + PolygonLayer (translucent faces)."""
         all_data = self.scene.frustums() or []
@@ -194,6 +278,10 @@ class PyDeckMap:
                     "filled": True,
                     "extruded": False,
                     "opacity": 0.22,
+                    # A translucent hull that writes depth hides the cameras and
+                    # voxels behind it, which is never what you want from a
+                    # see-through surface.
+                    "parameters": {"depthWriteEnabled": False},
                     # getFillColor comes from d.color (rgba) via LAYER_ACCESSORS
                 },
             ))
@@ -227,6 +315,7 @@ class PyDeckMap:
             self._overlap_spec = None
             self._overlap_meta = {
                 "available": True,
+                "computed": True,
                 "cell_m": self.grid.cell,
                 "voxels": 0,
                 "min_count": analysis.min_count,
@@ -256,8 +345,10 @@ class PyDeckMap:
         )
         self._overlap_meta = {
             "available": True,
+            "computed": True,
             "cell_m": self.grid.cell,
             "voxels": len(cubes),
+            "cells": getattr(analysis, "cells_covered", len(cubes)),
             "min_count": analysis.min_count,
             "max_count": analysis.max_count,
             "legend": analysis.legend(),
@@ -269,9 +360,27 @@ class PyDeckMap:
         return self._overlap_spec
 
     def overlap_meta(self) -> dict[str, Any]:
-        """Legend info for the sidebar. Forces the computation."""
-        self._ensure_overlap()
-        return self._overlap_meta or {"available": False}
+        """Legend info for the sidebar, WITHOUT forcing the computation.
+
+        The colour key only depends on the configured counts, so it can be shown
+        for a layer nobody has switched on yet. The cube count can't — it is
+        filled in once the layer is actually built. This matters: the snapshot
+        is rebuilt on every hub update, and paying for an analysis of a layer
+        that is switched off, several times a minute, was most of the cost.
+        """
+        if self._overlap_built:
+            return self._overlap_meta or {"available": False}
+        cfg = self.overlap_config
+        min_count = cfg.get("min_count", 2)
+        max_count = cfg.get("max_count", 4)
+        return {
+            "available": True,
+            "computed": False,
+            "cell_m": self.grid.cell,
+            "min_count": min_count,
+            "max_count": max_count,
+            "legend": palette_legend(min_count, max_count),
+        }
 
     def _rays(self) -> LayerSpec:
         return LayerSpec(
@@ -333,6 +442,11 @@ class PyDeckMap:
                     "lineWidthMinPixels": 1.5,
                     "opacity": 1.0,
                     "pickable": True,
+                    # The pin is a marker, not geometry: it should be findable
+                    # from anywhere, including from outside the scene box or
+                    # behind a frustum hull. The dome keeps normal depth, so
+                    # the 3D reading up close is unchanged.
+                    "parameters": {"depthCompare": "always"},
                     # getFillColor comes from each record's "color" — no constant
                     # here, or every camera would look identical again.
                     # id/name ride along for picking -> focus / video preview.

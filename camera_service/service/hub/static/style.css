@@ -629,7 +629,49 @@ textarea { resize: vertical; min-height: 108px; line-height: 1.45; }
   box-shadow: 0 8px 22px rgba(0, 0, 0, .5);
 }
 
-.cam-marker.active { box-shadow: 0 0 0 2px #fff, 0 0 14px currentColor; }
+.cam-marker.active {
+  box-shadow: 0 0 0 3px #fff, 0 0 18px currentColor;
+  transform: scale(1.25);
+}
+/* Everything that is not the selected camera steps back rather than competing
+   with it. Still visible — this is context, not clutter to be hidden. */
+.cam-marker.faded { opacity: .38; }
+
+/* ------------------------- the selected camera -------------------------- */
+/* Selection has to survive a wall of near-identical video tiles, so the chosen
+   card gains contrast and the rest lose a little. */
+.feed.selected,
+.feed-block .feed.selected {
+  border-color: #fff;
+  box-shadow: 0 0 0 1px #fff, 0 10px 30px -12px rgba(0, 0, 0, .9);
+}
+.feed.selected .feed-head {
+  background: color-mix(in srgb, var(--scene, #101823) 34%, #101823);
+}
+.feed.selected .id { color: #fff; font-weight: 600; }
+.feed.selected .geo-line { color: var(--text); }
+
+body.has-selection .feed:not(.selected) { opacity: .55; filter: saturate(.7); }
+body.has-selection .feed:not(.selected):hover { opacity: .85; }
+
+/* ------------------------------ camera JSON ----------------------------- */
+.json-head { display: flex; align-items: center; gap: 8px; }
+.json-head h3 { margin: 0; }
+
+.json-body {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #0b111a;
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  color: var(--text);
+}
 
 /* -------------------------------- modals -------------------------------- */
 .modal {

@@ -26,12 +26,21 @@ services:
       WS_PUBLIC_URL: ""
       JPEG_QUALITY: 80
       MAX_WIDTH: 1280
+      # Worker threads for the HTTP side. Every open MJPEG feed holds one for
+      # as long as somebody watches it, so read this as "viewers + requests at
+      # once". Streams are capped at threads minus a reserve, so the console
+      # and the API always have room; the console shows the count in /api/stats.
+      HTTP_THREADS: 64
       # MAX_FPS: 10            # cap mp4 playback if CPU is tight
       # MAP_OFFLINE: 1         # never fetch OSM tiles (air gapped install)
-      # REQUIRED for the rendered map views. OpenStreetMap's tile policy wants
-      # an application name and a real contact; a placeholder gets you a 403.
+      # REQUIRED for the rendered map views, and worth setting for the
+      # interactive one: with it, the hub caches tiles on disk and serves them
+      # in about a millisecond. Without it, the hub cannot fetch tiles at all
+      # and the browser is sent straight to the tile server instead.
+      # OpenStreetMap's tile policy wants an application name and a real
+      # contact; a placeholder gets you a 403.
       # https://operations.osmfoundation.org/policies/tiles/
-      OSM_USER_AGENT: ""            # e.g. "custodes-camera-hub/1.0 (ml@yourdomain.fr)"
+      OSM_USER_AGENT: "custodes-camera-hub/1.0 (marc.lallias@icloud.com)"
       # Or use a provider that does not require it and leave the UA empty:
       #   osm | carto-light | carto-dark | opentopo | esri-imagery
       MAP_TILE_PROVIDER: "osm"

@@ -12,13 +12,27 @@ on the inner side of all five faces (4 sides + far plane). Standard convex test.
 
 No analytic column tricks, no separate lattice, no ground clipping hacks — the
 cubes are the grid's cubes, so they can't end up under the floor.
+
+Two things keep it cheap without changing what you see:
+
+* the inside-test runs over the whole candidate block at once with numpy when
+  it is installed (it is, via pydeck), instead of one Python call per cube;
+* cubes stacked on top of each other with the *same* coverage count are emitted
+  as one taller column. A solid region of 30 cubes becomes one record, not 30 —
+  identical on screen, a fraction of the payload and of deck.gl's work.
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Any
 
 from voxel_grid import VoxelGrid
+
+try:  # optional: pydeck pulls it in, but the pure-Python path still works
+    import numpy as _np
+except ImportError:  # pragma: no cover
+    _np = None
 
 Vec3 = tuple[float, float, float]
 
@@ -32,6 +46,20 @@ PALETTE: list[list[int]] = [
     [255, 190, 60, 170],   # 3 three
     [255, 70, 120, 210],   # 4+ four or more
 ]
+
+
+def palette_legend(min_count: int = 2, max_count: int = 4) -> list[dict[str, Any]]:
+    """The colour key, which depends only on the configured counts.
+
+    Available without running the analysis, so the sidebar can show the legend
+    for a layer that is switched off — and the analysis only runs when someone
+    actually switches it on.
+    """
+    top = min(max(1, int(max_count)), len(PALETTE) - 1)
+    return [
+        {"count": c, "label": f"{c}+" if c == top else str(c), "color": PALETTE[c]}
+        for c in range(max(1, int(min_count)), top + 1)
+    ]
 
 
 def _sub(a: Vec3, b: Vec3) -> Vec3:
@@ -149,14 +177,20 @@ class FrustumOverlap:
         return (i0, i1, j0, j1, k0, k1)
 
     def voxels(self) -> list[dict[str, Any]]:
-        """One record per covered cube: position (base), elevation, count, colour.
+        """Covered cubes as drawable records: position (base), elevation, count, colour.
 
         Only cubes within the frustums' bounding box are tested — the rest of
         the scene volume is empty space no camera sees. If even that region is
         huge (a km-scale scene at a small cell size), the cube stride is raised
         so the result stays under ``max_cubes``; each drawn cube then represents
         a ``step``-sized block. Raise CELL_M in config for a permanently coarser
-        grid on large scenes."""
+        grid on large scenes.
+
+        Vertically contiguous cubes with the same count leave as a single
+        column, so the drawn shape is the same and the record count is not.
+        """
+        self.cells_tested = 0
+        self.cells_covered = 0
         if not self._frusta:
             return []
 
@@ -169,53 +203,114 @@ class FrustumOverlap:
         span_i = i1 - i0 + 1
         span_j = j1 - j0 + 1
         span_k = k1 - k0 + 1
-        total = span_i * span_j * span_k
         step = 1
         while (span_i // step + 1) * (span_j // step + 1) * (span_k // step + 1) > self.max_cubes:
             step += 1
         self.step = step
 
+        hits = (
+            self._hits_numpy(bounds, step) if _np is not None else self._hits_python(bounds, step)
+        )
+        self.cells_covered = len(hits)
+        return self._columns(hits, i0, j0, k0, step)
+
+    def _block_centres(self, bounds, step):
+        """The centre coordinate of every strided block, per axis, in local metres."""
+        i0, i1, j0, j1, k0, k1 = bounds
+        g = self.grid
+        cell = g.cell
+        half = (step - 1) * cell * 0.5
+        xs = [g.x0 + (i + 0.5) * cell + half for i in range(i0, i1 + 1, step)]
+        ys = [g.y0 + (j + 0.5) * cell + half for j in range(j0, j1 + 1, step)]
+        zs = [g.z0 + k * cell + cell * step * 0.5 for k in range(k0, k1 + 1, step)]
+        return xs, ys, zs
+
+    def _hits_numpy(self, bounds, step) -> dict[tuple[int, int, int], int]:
+        """Count coverage for the whole block at once.
+
+        Five plane tests per camera over an array of at most ``max_cubes``
+        points: a handful of vectorised passes instead of hundreds of thousands
+        of Python calls. The result is identical to ``_hits_python``.
+        """
+        xs, ys, zs = (_np.asarray(v, dtype=_np.float64) for v in self._block_centres(bounds, step))
+        self.cells_tested = xs.size * ys.size * zs.size
+        if not self.cells_tested:
+            return {}
+
+        x = xs[:, None, None]
+        y = ys[None, :, None]
+        z = zs[None, None, :]
+        counts = _np.zeros((xs.size, ys.size, zs.size), dtype=_np.int16)
+
+        for planes in self._frusta:
+            inside = _np.ones_like(counts, dtype=bool)
+            for (nx, ny, nz), off in planes:
+                inside &= (nx * x + ny * y + nz * z) >= off - 1e-6
+                if not inside.any():
+                    break               # this camera sees none of the block
+            counts += inside
+
+        covered = _np.argwhere(counts >= self.min_count)
+        return {tuple(int(v) for v in idx): int(counts[tuple(idx)]) for idx in covered}
+
+    def _hits_python(self, bounds, step) -> dict[tuple[int, int, int], int]:
+        """The same counting, one cube at a time. Used only without numpy."""
+        xs, ys, zs = self._block_centres(bounds, step)
+        self.cells_tested = len(xs) * len(ys) * len(zs)
+        hits: dict[tuple[int, int, int], int] = {}
+        for a, cx in enumerate(xs):
+            for b, cy in enumerate(ys):
+                for c, cz in enumerate(zs):
+                    centre = (cx, cy, cz)
+                    count = sum(1 for planes in self._frusta if self._inside(centre, planes))
+                    if count >= self.min_count:
+                        hits[(a, b, c)] = count
+        return hits
+
+    def _columns(self, hits, i0, j0, k0, step) -> list[dict[str, Any]]:
+        """Merge vertical runs of equal count into one column each."""
         cell = self.grid.cell
-        block = cell * step               # size of a drawn (possibly merged) cube
+        block = cell * step
         top = min(self.max_count, len(PALETTE) - 1)
+
+        stacks: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
+        for (a, b, c), count in hits.items():
+            stacks[(a, b)].append((c, count))
+
         out: list[dict[str, Any]] = []
+        for (a, b), column in stacks.items():
+            column.sort()
+            run_start, run_count, run_len, prev_c = None, None, 0, None
 
-        for i in range(i0, i1 + 1, step):
-            for j in range(j0, j1 + 1, step):
-                for k in range(k0, k1 + 1, step):
-                    ijk = (i, j, k)
-                    cx, cy, base = self.grid.base_local(ijk)
-                    # test the centre of the block, not just the first cube
-                    centre = (
-                        cx + (step - 1) * cell * 0.5,
-                        cy + (step - 1) * cell * 0.5,
-                        base + block * 0.5,
-                    )
+            def flush():
+                if run_start is None:
+                    return
+                i = i0 + a * step
+                j = j0 + b * step
+                k = k0 + run_start * step
+                cx, cy, base = self.grid.base_local((i, j, k))
+                # draw from the block's min corner so blocks tile
+                bx = cx - cell * 0.5 + block * 0.5
+                by = cy - cell * 0.5 + block * 0.5
+                lng, lat, base_alt = self.grid.to_lnglat(bx, by, base)
+                out.append(
+                    {
+                        "position": [round(lng, 7), round(lat, 7), round(base_alt, 2)],
+                        "elevation": block * run_len,
+                        "count": run_count,
+                        "color": PALETTE[min(run_count, top)],
+                    }
+                )
 
-                    count = 0
-                    for planes in self._frusta:
-                        if self._inside(centre, planes):
-                            count += 1
-                    if count < self.min_count:
-                        continue
-
-                    # draw from the block's min corner so blocks tile
-                    bx = cx - cell * 0.5 + block * 0.5
-                    by = cy - cell * 0.5 + block * 0.5
-                    lng, lat, base_alt = self.grid.to_lnglat(bx, by, base)
-                    out.append(
-                        {
-                            "position": [round(lng, 7), round(lat, 7), round(base_alt, 2)],
-                            "elevation": block,
-                            "count": count,
-                            "color": PALETTE[min(count, top)],
-                        }
-                    )
+            for c, count in column:
+                if prev_c is not None and c == prev_c + 1 and count == run_count:
+                    run_len += 1
+                else:
+                    flush()
+                    run_start, run_count, run_len = c, count, 1
+                prev_c = c
+            flush()
         return out
 
     def legend(self) -> list[dict[str, Any]]:
-        top = min(self.max_count, len(PALETTE) - 1)
-        return [
-            {"count": c, "label": f"{c}+" if c == top else str(c), "color": PALETTE[c]}
-            for c in range(self.min_count, top + 1)
-        ]
+        return palette_legend(self.min_count, self.max_count)

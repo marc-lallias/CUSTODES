@@ -256,6 +256,39 @@ class JsonSceneSource(SceneSource):
             for g in self._geometry()
         ]
 
+    def scene_areas(self) -> list[dict[str, Any]]:
+        """The scene's box as a ground footprint — see ``SceneSource``.
+
+        Built from ``center``/``size``, so a scene.json draws the same "this is
+        the watched area" outline that a hub scene does.
+        """
+        if not self.scene_dict:
+            return []
+        cx, cy, cz = (float(v) for v in self.scene_dict.get("center", [0.0, 0.0, 0.0]))
+        raw_size = self.scene_dict.get("size", 400.0)
+        sx, sy, sz = (
+            (float(raw_size),) * 3
+            if isinstance(raw_size, (int, float))
+            else tuple(float(v) for v in raw_size)
+        )
+        corners = [
+            (cx - sx / 2, cy - sy / 2),
+            (cx + sx / 2, cy - sy / 2),
+            (cx + sx / 2, cy + sy / 2),
+            (cx - sx / 2, cy + sy / 2),
+        ]
+        ring = [self._local_to_gps(x, y, 0.0)[:2] for x, y in corners]
+        return [
+            {
+                "scene_id": self.scene_dict.get("scene_id", "scene"),
+                "name": self.scene_dict.get("name") or "Scene",
+                "polygon": ring + [ring[0]],
+                "base": max(cz - sz / 2, 0.0),
+                "height": cz + sz / 2,
+                "color": [255, 176, 46],
+            }
+        ]
+
     def voxels(self) -> list[dict[str, Any]]:
         # No voxel data in the imported JSONs; add a generator here if that
         # changes. The overlap layer is the interesting volumetric view now.

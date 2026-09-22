@@ -32,14 +32,22 @@ let pendingLayers = null;
 let baseSpecs = [];
 const dynamicSpecs = new Map();
 
-// Cameras + their clips.
-let cameras = [];              // [{id, name, position:[lng,lat,alt], color}]
+// Cameras + what you can watch of them.
+let cameras = [];              // [{id, name, position:[lng,lat,alt], color, stream_url?}]
 let sceneCenter = null;        // last known scene centre, for "Fit scene"
 let sceneView = null;
 let voxelCellM = 10;           // detection-grid cell size, for the live-count note
 let overlapMaxCount = 4;       // overlap "N+" clamp, to recover count from value in tooltips
 let videoIndex = null;         // /api/videos response, once asked for
-const videoCards = new Map();  // camera id -> {marker, card, video}
+let hubInfo = null;            // {connected, scenes:[...], selected, suspended}
+let sceneInfo = null;          // {label, source} — what is on the map right now
+// Opening every feed at once on a big scene would hammer the hub, so a scene
+// you pick shows this many streams and the rest wait behind "Show streams".
+const AUTO_STREAM_LIMIT = 6;
+let pendingScenePick = null;   // scene id we asked for, until the map confirms
+let promptedForScene = false;  // the picker auto-opens once, on an empty map
+// camera id -> {cam, marker, card, body, nameEl, badge, media, kind, srcUrl}
+const videoCards = new Map();
 
 const rgb = (c) => `rgb(${(c || [240, 80, 80]).slice(0, 3).join(",")})`;
 
@@ -88,6 +96,13 @@ function setBaseLayers(specs) {
   }
 }
 
+/* Built deck.gl layers, keyed by layer id, remembered with the spec they came
+   from. A detection push arrives several times a second and only ever changes
+   one layer; rebuilding the frustums, the scene box and the camera domes each
+   time meant re-uploading every attribute buffer at 5 Hz. Handing deck.gl back
+   the *same* layer instance tells it nothing changed, so it does nothing. */
+const layerCache = new Map();   // id -> {spec, layer}
+
 function redraw() {
   if (!overlay) return;
   // Merge the two buckets, de-duplicating by layer id. A push-driven layer
@@ -97,7 +112,26 @@ function redraw() {
   const byId = new Map();
   for (const spec of baseSpecs) byId.set(spec.id, spec);
   for (const spec of dynamicSpecs.values()) byId.set(spec.id, spec);
-  overlay.setProps({ layers: buildDeckLayers([...byId.values()]) });
+
+  const layers = [];
+  for (const [id, spec] of byId) {
+    const cached = layerCache.get(id);
+    // Identity, not deep equality: the server sends a fresh object whenever the
+    // data actually changed, so the same object means the same picture.
+    if (cached && cached.spec === spec) {
+      layers.push(cached.layer);
+      continue;
+    }
+    const layer = buildDeckLayer(spec);
+    if (!layer) continue;
+    layerCache.set(id, { spec, layer });
+    layers.push(layer);
+  }
+  for (const id of [...layerCache.keys()]) {
+    if (!byId.has(id)) layerCache.delete(id);   // layer switched off or gone
+  }
+
+  overlay.setProps({ layers });
 }
 
 /* -------------------------- Picking (hover/click) ----------------------- */
@@ -140,6 +174,15 @@ function flyToScene(center, view) {
     });
   if (mapReady) go();
   else map.once("load", go);
+}
+
+/** Did the scene centre actually move? Unknown before/after counts as moved. */
+function sceneMoved(before, after) {
+  if (!before || !after) return true;
+  return (
+    Math.abs(before.longitude - after.longitude) > 1e-6 ||
+    Math.abs(before.latitude - after.latitude) > 1e-6
+  );
 }
 
 /** Put a single camera in the middle of the viewport. */
@@ -279,8 +322,13 @@ function renderOverlapLegend(meta) {
   if (note) {
     const cell = meta.cell_m >= 1 ? Math.round(meta.cell_m) : meta.cell_m;
     const floor = meta.min_count > 1 ? ` · ${meta.min_count}+ only` : "";
+    // The analysis only runs when the layer is switched on, so until then
+    // there is a colour key but no count — say so rather than showing a zero.
+    const cells = meta.cells ?? meta.voxels;
     note.textContent =
-      `cameras per ${cell} m cell · ${meta.voxels.toLocaleString()} cells${floor}`;
+      meta.computed === false || cells === undefined || cells === null
+        ? `cameras per ${cell} m cell${floor} · switch on to measure`
+        : `cameras per ${cell} m cell · ${cells.toLocaleString()} cells${floor}`;
   }
 }
 
@@ -348,7 +396,11 @@ function renderCameraRows() {
     name.textContent = cam.name || `Camera ${cam.id}`;
     const sub = document.createElement("span");
     sub.className = "camrow__sub";
-    sub.textContent = `${cam.position[1].toFixed(4)}, ${cam.position[0].toFixed(4)}`;
+    // Hub cameras know whether they're actually streaming; say so next to the
+    // position, so a dead feed is visible before you click play.
+    sub.textContent =
+      `${cam.position[1].toFixed(4)}, ${cam.position[0].toFixed(4)}` +
+      (cam.stream_state ? ` · ${cam.stream_state}` : "");
     meta.append(name, sub);
 
     const play = document.createElement("button");
@@ -377,6 +429,208 @@ function renderCameraRows() {
   });
 }
 
+/* ------------------------------ Scene panel ----------------------------- */
+/* "What am I looking at, and what else could I look at?" — the current scene,
+   and the hub's list of scenes one click away. */
+
+function sceneSummary(sceneId) {
+  return (hubInfo?.scenes || []).find((sc) => sc.scene_id === sceneId) || null;
+}
+
+function formatSize(metres) {
+  if (!metres) return "";
+  return metres >= 1000 ? `${(metres / 1000).toFixed(1)} km box` : `${Math.round(metres)} m box`;
+}
+
+function renderScenePanel() {
+  const nameEl = document.getElementById("scene-current-name");
+  const subEl = document.getElementById("scene-current-sub");
+  const dotEl = document.getElementById("scene-current-dot");
+  if (!nameEl || !subEl) return;
+
+  const chosen = sceneSummary(hubInfo?.selected);
+  nameEl.textContent = sceneInfo?.label || "No scene loaded";
+
+  const bits = [];
+  if (cameras.length) bits.push(`${cameras.length} camera${cameras.length === 1 ? "" : "s"}`);
+  const liveCount = cameras.filter((c) => liveFor(c)).length;
+  if (liveCount) bits.push(`${liveCount} streaming`);
+  if (chosen?.size_m) bits.push(formatSize(chosen.size_m));
+  if (sceneInfo?.source === "files") bits.push("from files");
+  subEl.textContent = bits.join(" · ") || "press Import scene";
+
+  if (dotEl) dotEl.style.background = chosen ? rgb(chosen.color) : "var(--muted)";
+
+  const count = document.getElementById("camera-count");
+  if (count) count.textContent = cameras.length ? String(cameras.length) : "";
+
+  renderSceneList();
+  refreshStreamsButton();
+}
+
+function renderSceneList() {
+  const list = document.getElementById("scene-list");
+  const status = document.getElementById("scene-picker-status");
+  if (!list || !status) return;
+
+  list.innerHTML = "";
+
+  if (!hubInfo) {
+    status.textContent = "The camera hub is switched off (HUB_ENABLED=0).";
+    return;
+  }
+  if (!hubInfo.connected) {
+    status.textContent = hubInfo.last_error
+      ? `No hub at ${hubInfo.url} — ${hubInfo.last_error}. Retrying…`
+      : `Connecting to the hub at ${hubInfo.url}…`;
+    return;
+  }
+  if (!hubInfo.scenes.length) {
+    status.textContent = hubInfo.updated_at
+      ? "The hub is connected but has no scene yet."
+      : "Asking the hub what it has…";
+    return;
+  }
+
+  status.textContent = hubInfo.suspended
+    ? "A scene from files is on the map — pick one to hand the map back to the hub."
+    : "Pick a scene to put it on the map.";
+
+  const rows = [...hubInfo.scenes];
+  hubInfo.scenes.forEach((sc) => list.appendChild(sceneRow(sc)));
+  // Only worth offering when there is more than one thing to combine.
+  if (rows.length > 1) list.appendChild(allScenesRow(rows));
+}
+
+function sceneRow(sc) {
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "scenerow";
+  row.dataset.sceneId = sc.scene_id;
+  const isOn = !hubInfo.suspended && hubInfo.selected === sc.scene_id;
+  row.classList.toggle("is-active", isOn);
+  row.title = `Load ${sc.name} — origin ${sc.origin.lat.toFixed(4)}, ${sc.origin.lon.toFixed(4)}`;
+
+  const dot = document.createElement("span");
+  dot.className = "scenerow__dot";
+  dot.style.background = rgb(sc.color);
+
+  const meta = document.createElement("span");
+  meta.className = "scenerow__meta";
+  const name = document.createElement("span");
+  name.className = "scenerow__name";
+  name.textContent = sc.name;                 // textContent: names come from the hub
+  const sub = document.createElement("span");
+  sub.className = "scenerow__sub";
+  const cams = `${sc.cameras} camera${sc.cameras === 1 ? "" : "s"}`;
+  sub.textContent = [cams, sc.live ? `${sc.live} live` : null, formatSize(sc.size_m)]
+    .filter(Boolean)
+    .join(" · ");
+  meta.append(name, sub);
+
+  const mark = document.createElement("span");
+  mark.className = "scenerow__mark";
+  mark.textContent = isOn ? "on map" : "load";
+
+  row.append(dot, meta, mark);
+  row.addEventListener("click", () => pickScene(sc.scene_id));
+  return row;
+}
+
+function allScenesRow(rows) {
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "scenerow scenerow--all";
+  const isOn = !hubInfo.suspended && !hubInfo.selected;
+  row.classList.toggle("is-active", isOn);
+
+  const meta = document.createElement("span");
+  meta.className = "scenerow__meta";
+  const name = document.createElement("span");
+  name.className = "scenerow__name";
+  name.textContent = "All scenes";
+  const sub = document.createElement("span");
+  sub.className = "scenerow__sub";
+  const cams = rows.reduce((n, sc) => n + sc.cameras, 0);
+  sub.textContent = `${rows.length} scenes · ${cams} cameras`;
+  meta.append(name, sub);
+
+  const mark = document.createElement("span");
+  mark.className = "scenerow__mark";
+  mark.textContent = isOn ? "on map" : "load";
+
+  row.append(meta, mark);
+  row.addEventListener("click", () => pickScene(null));
+  return row;
+}
+
+function pickScene(sceneId) {
+  // The server owns the choice: it rebuilds the scene and broadcasts it, so
+  // every open dashboard follows along. We just say what was clicked.
+  pendingScenePick = sceneId ?? "__all__";
+  setSceneStatus("Loading…");
+  socket.emit("select_hub_scene", { scene_id: sceneId });
+}
+
+function setSceneStatus(text) {
+  const status = document.getElementById("scene-picker-status");
+  if (status) status.textContent = text;
+}
+
+function toggleScenePicker(force) {
+  const picker = document.getElementById("scene-picker");
+  const btn = document.getElementById("import-scene-btn");
+  if (!picker || !btn) return;
+  const open = force !== undefined ? force : picker.hidden;
+  picker.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+  btn.classList.toggle("is-on", open);
+  if (open) renderSceneList();
+}
+
+/* ------------------------------ Streams --------------------------------- */
+/* Picking a scene should *show* you the scene: its area, its cameras and what
+   they see. Opening every feed at once would be a wall of video, so the first
+   few open themselves and the button opens the rest. */
+
+function streamableCameras() {
+  return cameras.filter((c) => liveFor(c));
+}
+
+function openStreams(limit) {
+  const wanted = streamableCameras();
+  const opened = wanted.filter((c) => videoCards.has(String(c.id))).length;
+  let budget = limit === undefined ? wanted.length : Math.max(limit - opened, 0);
+  wanted.forEach((cam) => {
+    if (budget <= 0 || videoCards.has(String(cam.id))) return;
+    openVideoCard(cam);
+    budget -= 1;
+  });
+  refreshPlayButtons();
+  refreshStreamsButton();
+}
+
+function closeStreams() {
+  closeAllVideoCards();
+  refreshPlayButtons();
+  refreshStreamsButton();
+}
+
+function refreshStreamsButton() {
+  const btn = document.getElementById("streams-btn");
+  if (!btn) return;
+  const streamable = streamableCameras().length;
+  const open = videoCards.size;
+  btn.disabled = streamable === 0 && open === 0;
+  btn.textContent = open ? `Hide streams (${open})` : "Show streams";
+  btn.title = streamable
+    ? open
+      ? "Close every video card on the map"
+      : `Pin ${streamable} live feed${streamable === 1 ? "" : "s"} to the map`
+    : "No camera in this scene is streaming";
+  btn.classList.toggle("is-on", open > 0);
+}
+
 function markActiveRow(id) {
   document.querySelectorAll(".camrow").forEach((r) => {
     r.classList.toggle("is-active", String(r.dataset.camId) === String(id));
@@ -387,19 +641,36 @@ function clipFor(cam) {
   return videoIndex?.mapping?.[String(cam.id)] || null;
 }
 
+/* The camera's live feed: an MJPEG stream the server proxies from the hub, so
+   it's a same-origin URL and an <img> can just point at it. Cameras that don't
+   come from the hub have none, and fall back to a recorded clip. */
+function liveFor(cam) {
+  return cam.stream_url || null;
+}
+
+/* Where a matched clip is served from (/videos/<name>, path-escaped). */
+function clipUrl(clip) {
+  return clip ? `/videos/${clip.file.split("/").map(encodeURIComponent).join("/")}` : null;
+}
+
 function updatePlayButton(btn, cam) {
+  const live = liveFor(cam);
   const clip = clipFor(cam);
-  if (!videoIndex) {
-    btn.disabled = true;
-    btn.title = `Open ${videoFolderName()} first`;
-  } else if (!clip) {
-    btn.disabled = true;
-    btn.title = "No clip for this camera";
-  } else {
+  const state = cam.stream_state ? ` (${cam.stream_state})` : "";
+  if (live) {
+    btn.disabled = false;
+    btn.title = `Watch ${cam.name || cam.id} live${state}` + (clip ? ` — or its clip ${clip.file}` : "");
+  } else if (clip) {
     btn.disabled = false;
     btn.title = clip.by_order
       ? `Play ${clip.file} (matched by order — check it's the right camera)`
       : `Play ${clip.file}`;
+  } else if (!videoIndex) {
+    btn.disabled = true;
+    btn.title = `No live stream — press "Clips" to look for a recording`;
+  } else {
+    btn.disabled = true;
+    btn.title = "No live stream or clip for this camera";
   }
   btn.classList.toggle("is-on", videoCards.has(String(cam.id)));
 }
@@ -432,7 +703,7 @@ async function loadVideoIndex() {
 
     const n = Object.keys(videoIndex.mapping || {}).length;
     if (!videoIndex.exists) {
-      setVideoStatus(`No folder at ${videoIndex.path}. Create it and add clips.`, "warn");
+      setVideoStatus(`No clip folder at ${videoIndex.path}.`, "warn");
     } else if (!videoIndex.files.length) {
       setVideoStatus(`${videoIndex.folder}/ is empty.`, "warn");
     } else if (!n) {
@@ -461,6 +732,7 @@ async function loadVideoIndex() {
   } finally {
     if (btn) btn.disabled = false;
     refreshPlayButtons();
+    refreshStreamsButton();
   }
 }
 
@@ -479,11 +751,13 @@ function toggleVideoCard(cam) {
     openVideoCard(cam);
   }
   refreshPlayButtons();
+  refreshStreamsButton();
 }
 
 function openVideoCard(cam) {
+  const live = liveFor(cam);
   const clip = clipFor(cam);
-  if (!clip || !map) return;
+  if ((!live && !clip) || !map) return;
 
   const card = document.createElement("div");
   card.className = "vidcard";
@@ -499,6 +773,9 @@ function openVideoCard(cam) {
   name.className = "vidcard__name";
   name.textContent = cam.name || `Camera ${cam.id}`; // textContent: names come from user JSON
 
+  const badge = document.createElement("span");
+  badge.className = "vidcard__badge";
+
   const mkBtn = (label, act, title) => {
     const b = document.createElement("button");
     b.className = "vidcard__btn";
@@ -508,58 +785,137 @@ function openVideoCard(cam) {
     b.dataset.act = act;
     return b;
   };
+  // Only offer the switch when there is something to switch to.
+  const swapBtn = live && clip ? mkBtn("⇄", "swap", "Switch between live and clip") : null;
   const collapseBtn = mkBtn("–", "collapse", "Collapse");
   const fullBtn = mkBtn("⛶", "full", "Fullscreen");
   const closeBtn = mkBtn("✕", "close", "Close");
 
-  head.append(dot, name, collapseBtn, fullBtn, closeBtn);
+  head.append(dot, name, badge);
+  if (swapBtn) head.appendChild(swapBtn);
+  head.append(collapseBtn, fullBtn, closeBtn);
 
   const body = document.createElement("div");
   body.className = "vidcard__body";
-  const video = document.createElement("video");
-  video.src = `/videos/${clip.file.split("/").map(encodeURIComponent).join("/")}`;
-  video.controls = true;
-  video.muted = true;      // required for autoplay to be allowed
-  video.loop = true;
-  video.playsInline = true;
-  video.preload = "metadata";
-  video.addEventListener("error", () => {
-    body.classList.add("is-error");
-    body.dataset.error = `Can't play ${clip.file} — try .mp4 (H.264) or .webm`;
-  });
-  body.appendChild(video);
   card.append(head, body);
 
+  const entry = { cam, card, body, badge, media: null, kind: null, srcUrl: null };
+
+  if (swapBtn) {
+    swapBtn.addEventListener("click", () => setCardSource(entry, entry.kind === "live" ? "clip" : "live"));
+  }
   collapseBtn.addEventListener("click", () => {
     const collapsed = card.classList.toggle("is-collapsed");
     collapseBtn.textContent = collapsed ? "+" : "–";
     collapseBtn.title = collapsed ? "Expand" : "Collapse";
   });
-  fullBtn.addEventListener("click", () => enterFullscreen(body, video));
+  fullBtn.addEventListener("click", () => enterFullscreen(body, entry.media));
   closeBtn.addEventListener("click", () => {
     closeVideoCard(String(cam.id));
     refreshPlayButtons();
+    refreshStreamsButton();
   });
   // Clicking the card shouldn't feel like clicking the map behind it.
   card.addEventListener("mousedown", (e) => e.stopPropagation());
 
-  const marker = new maplibregl.Marker({ element: card, anchor: "bottom", offset: [0, -14] })
+  entry.marker = new maplibregl.Marker({ element: card, anchor: "bottom", offset: [0, -14] })
     .setLngLat([cam.position[0], cam.position[1]])
     .addTo(map);
 
-  videoCards.set(String(cam.id), { marker, card, video });
-  video.play().catch(() => {
-    /* autoplay refused — the controls are right there */
-  });
+  videoCards.set(String(cam.id), entry);
+  // Live by default: a camera that is streaming right now is what you asked
+  // for; the recorded clip is the fallback.
+  setCardSource(entry, live ? "live" : "clip");
   focusCamera(cam.id);
+}
+
+/* Point one card at either the live stream or the recorded clip. Rebuilds the
+   media element, because MJPEG needs an <img> and a clip needs a <video>. */
+function setCardSource(entry, kind) {
+  const cam = entry.cam;
+  const live = liveFor(cam);
+  const clip = clipFor(cam);
+  if (kind === "live" && !live) kind = "clip";
+  if (kind === "clip" && !clip) kind = live ? "live" : null;
+  if (!kind) {
+    closeVideoCard(String(cam.id));
+    return;
+  }
+
+  stopMedia(entry);
+  entry.body.classList.remove("is-error");
+  delete entry.body.dataset.error;
+  entry.kind = kind;
+
+  if (kind === "live") {
+    const img = document.createElement("img");
+    img.alt = "";                       // decorative: the head already names it
+    // Cache-buster: reopening a card must start a fresh stream rather than
+    // resume a connection the browser thinks it already has.
+    entry.srcUrl = live;
+    img.src = `${live}${live.includes("?") ? "&" : "?"}t=${Date.now()}`;
+    img.addEventListener("error", () => {
+      entry.body.classList.add("is-error");
+      entry.body.dataset.error = cam.stream_state
+        ? `No picture — the hub says this camera is ${cam.stream_state}`
+        : "No picture — the hub isn't streaming this camera";
+    });
+    entry.media = img;
+    entry.body.appendChild(img);
+  } else {
+    const video = document.createElement("video");
+    entry.srcUrl = clipUrl(clip);
+    video.src = entry.srcUrl;
+    video.controls = true;
+    video.muted = true;      // required for autoplay to be allowed
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    video.addEventListener("error", () => {
+      entry.body.classList.add("is-error");
+      entry.body.dataset.error = `Can't play ${clip.file} — try .mp4 (H.264) or .webm`;
+    });
+    entry.media = video;
+    entry.body.appendChild(video);
+    video.play().catch(() => {
+      /* autoplay refused — the controls are right there */
+    });
+  }
+  updateCardBadge(entry);
+}
+
+/* The badge says which of the two you're looking at, and for a live feed what
+   the hub thinks of it ("live", "reconnecting", "paused"). */
+function updateCardBadge(entry) {
+  const live = entry.kind === "live";
+  entry.badge.textContent = live ? entry.cam.stream_state || "live" : "clip";
+  entry.badge.classList.toggle("is-live", live && (entry.cam.stream_state || "live") === "live");
+  entry.badge.title = live
+    ? "Live from the camera hub"
+    : `Recorded clip: ${clipFor(entry.cam)?.file || ""}`;
+}
+
+/* Detach whatever is playing. An MJPEG <img> downloads forever until its src
+   goes away, so this is what actually hangs up on the hub. */
+function stopMedia(entry) {
+  const el = entry.media;
+  if (!el) return;
+  if (el.tagName === "VIDEO") {
+    el.pause();
+    el.removeAttribute("src");
+    el.load(); // drop the buffer instead of leaving it downloading
+  } else {
+    el.removeAttribute("src");
+  }
+  el.remove();
+  entry.media = null;
+  entry.srcUrl = null;
 }
 
 function closeVideoCard(key) {
   const entry = videoCards.get(key);
   if (!entry) return;
-  entry.video.pause();
-  entry.video.removeAttribute("src");
-  entry.video.load(); // drop the buffer instead of leaving it downloading
+  stopMedia(entry);
   entry.marker.remove();
   videoCards.delete(key);
 }
@@ -568,14 +924,39 @@ function closeAllVideoCards() {
   [...videoCards.keys()].forEach(closeVideoCard);
 }
 
-function enterFullscreen(body, video) {
+/* A new scene arrived (hub change or JSON import). Keep the cards whose camera
+   is still there — closing a live feed because the hub reported an unrelated
+   change would be maddening — and drop only the ones that vanished. */
+function reconcileVideoCards() {
+  [...videoCards.entries()].forEach(([key, entry]) => {
+    const cam = cameras.find((c) => String(c.id) === key);
+    if (!cam) {
+      closeVideoCard(key);
+      return;
+    }
+    entry.cam = cam;
+    entry.marker.setLngLat([cam.position[0], cam.position[1]]);
+    entry.card.style.setProperty("--cam", rgb(cam.color));
+    entry.card.querySelector(".vidcard__name").textContent = cam.name || `Camera ${cam.id}`;
+    // Only re-point the media if its URL actually changed: rebuilding it would
+    // restart the stream on every hub event.
+    const wanted = entry.kind === "live" ? liveFor(cam) : clipUrl(clipFor(cam));
+    if (wanted !== entry.srcUrl) {
+      setCardSource(entry, entry.kind);
+    } else {
+      updateCardBadge(entry);
+    }
+  });
+}
+
+function enterFullscreen(body, media) {
   // Fullscreen the body, not the card: MapLibre keeps a transform on the marker
   // element to position it, which fights the fullscreen layout. iOS Safari only
   // ever allows the <video> itself, hence the fallback.
   if (body.requestFullscreen) {
-    body.requestFullscreen().catch(() => video.webkitEnterFullscreen?.());
-  } else if (video.webkitEnterFullscreen) {
-    video.webkitEnterFullscreen();
+    body.requestFullscreen().catch(() => media?.webkitEnterFullscreen?.());
+  } else if (media?.webkitEnterFullscreen) {
+    media.webkitEnterFullscreen();
   }
 }
 
@@ -610,6 +991,16 @@ function initControls() {
 
   const loadVideos = document.getElementById("load-videos-btn");
   if (loadVideos) loadVideos.addEventListener("click", loadVideoIndex);
+
+  // "Import scene" opens the hub's list; a row in it loads that scene.
+  const importScene = document.getElementById("import-scene-btn");
+  if (importScene) importScene.addEventListener("click", () => toggleScenePicker());
+
+  // One button for every feed at once: show them all, or clear the map.
+  const streams = document.getElementById("streams-btn");
+  if (streams) {
+    streams.addEventListener("click", () => (videoCards.size ? closeStreams() : openStreams()));
+  }
 
   // "Fit scene" needs no server round-trip — the last snapshot already told us
   // where the scene is.
@@ -705,6 +1096,8 @@ function setStatus(kind, text) {
 function applySnapshot(snap) {
   appConfig = snap.config || {};
   cameras = snap.cameras || [];
+  if (snap.hub !== undefined) hubInfo = snap.hub;
+  if (snap.scene_info) sceneInfo = snap.scene_info;
   sceneCenter = snap.center || sceneCenter;
   sceneView = snap.view || sceneView;
   if (snap.voxels && typeof snap.voxels.cell_m === "number") voxelCellM = snap.voxels.cell_m;
@@ -714,6 +1107,17 @@ function applySnapshot(snap) {
   renderOverlapLegend(snap.overlap);
   renderVoxelsLegend(snap.voxels);
   renderCameraRows();
+  renderScenePanel();
+  maybePromptScenePick();
+}
+
+/* Landing on the demo scene with a hub full of real ones is a dead end for a
+   newcomer: open the picker for them, once, so the next step is visible. */
+function maybePromptScenePick() {
+  if (promptedForScene) return;
+  if (sceneInfo?.source !== "demo" || !hubInfo?.scenes?.length) return;
+  promptedForScene = true;
+  toggleScenePicker(true);
 }
 
 function initSocket() {
@@ -737,27 +1141,67 @@ function initSocket() {
     if (msg.state && msg.state.voxels === false) dynamicSpecs.delete("voxels");
     setBaseLayers(msg.layers);
     syncToggles(msg.state);
+    // Switching the overlap on is what computes it, so this is when its cube
+    // count becomes real.
+    if (msg.overlap) renderOverlapLegend(msg.overlap);
   });
 
   // --- after JSON import: reload layers + fly to the new scene centre ---
   socket.on("scene_reloaded", (snap) => {
-    // The old scene's clips point at cameras that no longer exist.
-    closeAllVideoCards();
-    videoIndex = null;
-    setVideoStatus("", null);
-
+    const hadVideoIndex = videoIndex !== null;
+    const previousCenter = sceneCenter;
+    const picked = pendingScenePick !== null && snap.source === "scene-picked";
+    pendingScenePick = null;
     applySnapshot(snap);
-    flyToScene(snap.center, snap.view);
+    // Keep the open cards whose camera survived the reload (the hub reloads the
+    // scene on every change it sees, and that must not kill a live feed); the
+    // rest are cards for cameras that no longer exist.
+    reconcileVideoCards();
+    refreshPlayButtons();
+    refreshStreamsButton();
+    // The clip mapping is keyed by camera id, so it has to be re-read when the
+    // cameras change — but only if it was ever asked for.
+    if (hadVideoIndex) loadVideoIndex();
+    // The server says whether a person asked for this scene (fly there) or the
+    // hub merely refreshed the one already on screen (leave the map alone).
+    const recenter = snap.recenter ?? sceneMoved(previousCenter, snap.center);
+    if (recenter) flyToScene(snap.center, snap.view);
+
+    if (picked) {
+      // You asked to see this scene: show it. Its area is already drawn; put
+      // the first few camera feeds on the map too, and close the picker.
+      closeStreams();
+      openStreams(AUTO_STREAM_LIMIT);
+      toggleScenePicker(false);
+      const extra = streamableCameras().length - videoCards.size;
+      setSceneStatus(
+        extra > 0
+          ? `${videoCards.size} of ${streamableCameras().length} feeds shown — "Show streams" for the rest`
+          : "Pick a scene to put it on the map."
+      );
+    }
+    if (snap.source === "files") toggleScenePicker(false);
 
     const st = document.getElementById("import-status");
-    if (st) {
-      st.textContent = `Scene loaded — ${cameras.length} camera(s), centred`;
+    if (st && snap.source === "files") {
+      st.textContent = `Loaded — ${cameras.length} camera(s)`;
       st.style.color = "var(--ok)";
       setTimeout(() => { st.textContent = ""; st.style.color = "var(--muted)"; }, 3000);
     }
   });
 
+  // The hub's scene list changed while we were looking at something else
+  // (a file-loaded scene). Refresh the picker only; the map is not ours.
+  socket.on("hub_scenes", (info) => {
+    hubInfo = info;
+    renderScenePanel();
+  });
+
   socket.on("import_error", (msg) => {
+    if (pendingScenePick !== null) {
+      pendingScenePick = null;
+      setSceneStatus(`Couldn't load that scene: ${msg.error || "unknown error"}`);
+    }
     const st = document.getElementById("import-status");
     if (st) {
       st.textContent = "Import failed: " + (msg.error || "unknown");

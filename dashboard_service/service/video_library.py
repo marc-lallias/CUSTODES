@@ -7,6 +7,8 @@ at ``/api/videos`` and serves the files from ``/videos/<name>``.
 
 Matching, in order of preference
 --------------------------------
+0. The camera's own source named the clip — the hub reports ``video`` per file
+   camera — and that file is in the folder (``hints``, see ``map_cameras``)
 1. The file stem *is* the camera id            ``3.mp4``          -> camera "3"
 2. A conventional prefix                       ``camera_3.mp4``   -> camera "3"
                                                ``cam-3.webm``     -> camera "3"
@@ -87,14 +89,38 @@ class VideoLibrary:
                 return rel
         return None
 
-    def map_cameras(self, cameras: list[dict[str, Any]]) -> dict[str, Any]:
-        """Camera id -> clip info, plus how confident we are about it."""
+    def _named_file(self, wanted: str, files: list[str]) -> str | None:
+        """The listed file that *is* this name, case-insensitively."""
+        target = str(wanted).replace("\\", "/").lstrip("./").lower()
+        for rel in files:
+            if rel.lower() == target or os.path.basename(rel).lower() == os.path.basename(target):
+                return rel
+        return None
+
+    def map_cameras(
+        self, cameras: list[dict[str, Any]], hints: dict[str, str] | None = None
+    ) -> dict[str, Any]:
+        """Camera id -> clip info, plus how confident we are about it.
+
+        ``hints`` maps a camera id to the clip filename its own source already
+        knows about — the camera hub reports the mp4 behind each file camera, so
+        there is no need to guess from the name when it does. A hint only counts
+        if the file is actually in the folder.
+        """
         files = self.list()
         mapping: dict[str, Any] = {}
         used: set[str] = set()
 
+        for cam_id, wanted in (hints or {}).items():
+            rel = self._named_file(wanted, files) if wanted else None
+            if rel:
+                used.add(rel)
+                mapping[str(cam_id)] = {"file": rel, "by_order": False}
+
         for cam in cameras:
             cam_id = str(cam.get("id", ""))
+            if cam_id in mapping:
+                continue
             rel = self._match_one(cam_id, [f for f in files if f not in used])
             if rel:
                 used.add(rel)
@@ -107,10 +133,12 @@ class VideoLibrary:
 
         return mapping
 
-    def describe(self, cameras: list[dict[str, Any]]) -> dict[str, Any]:
+    def describe(
+        self, cameras: list[dict[str, Any]], hints: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         """The whole payload for /api/videos."""
         files = self.list()
-        mapping = self.map_cameras(cameras)
+        mapping = self.map_cameras(cameras, hints)
         unplayable = sorted(
             {
                 os.path.splitext(f)[1].lower()

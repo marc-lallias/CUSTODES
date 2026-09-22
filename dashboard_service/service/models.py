@@ -17,7 +17,7 @@ from typing import Any
 # The toggleable categories. Add a new one here (e.g. "trajectories") and it
 # automatically flows through LayerState, the socket handlers, and the sidebar
 # wiring as long as you also add a matching toggle in the HTML.
-LAYER_NAMES = ("frustums", "overlap", "voxels", "rays", "cameras")
+LAYER_NAMES = ("scene", "frustums", "overlap", "voxels", "rays", "cameras")
 
 
 @dataclass
@@ -25,9 +25,10 @@ class LayerState:
     """Which layer categories are currently visible.
 
     Defaults are chosen so the first paint is informative but not cluttered:
-    frustums and cameras on; rays off (toggling rays on is a nice demonstration
-    that updates are live) and overlap off, since it carries a real computation
-    and reads best once you know what you're looking for.
+    the scene's own footprint, frustums and cameras on; rays off (toggling rays
+    on is a nice demonstration that updates are live) and overlap off, since it
+    carries a real computation and reads best once you know what you're looking
+    for.
 
     ``voxels`` is the *live detection* layer, streamed from the detection server
     into the shared VoxelStore. It starts on so a running detector shows up
@@ -35,6 +36,7 @@ class LayerState:
     simply draws nothing, so leaving it on costs nothing.
     """
 
+    scene: bool = True
     frustums: bool = True
     overlap: bool = False
     voxels: bool = True

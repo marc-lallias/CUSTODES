@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from typing import Any
 
@@ -36,6 +37,29 @@ def create_app(
     app.config["JSON_SORT_KEYS"] = False
     started = time.time()
 
+    # An MJPEG response never ends, so it holds its worker thread for as long as
+    # somebody is watching. Left unbounded, a handful of open feeds (a console,
+    # a dashboard, a forgotten tab) took every thread waitress had and the hub
+    # stopped answering anything at all — the API, the tiles, the console's own
+    # refresh. Streams get most of the pool; the rest is reserved for requests
+    # that finish, so the console can always talk to the hub.
+    _threads = int(settings.get("http_threads") or 64)
+    _stream_slots = threading.BoundedSemaphore(max(2, _threads - max(8, _threads // 4)))
+    _stream_count = {"open": 0}
+    _stream_lock = threading.Lock()
+
+    def _stream_begin() -> bool:
+        if not _stream_slots.acquire(blocking=False):
+            return False
+        with _stream_lock:
+            _stream_count["open"] += 1
+        return True
+
+    def _stream_end() -> None:
+        with _stream_lock:
+            _stream_count["open"] = max(0, _stream_count["open"] - 1)
+        _stream_slots.release()
+
     def run_async(coro, timeout: float = 30.0):
         return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=timeout)
 
@@ -57,7 +81,21 @@ def create_app(
     # ------------------------------ pages ------------------------------ #
     @app.get("/")
     def dashboard():
-        return render_template("dashboard.html", settings=settings)
+        # The browser is told where to get its tiles. When the hub cannot fetch
+        # them itself (no OSM_USER_AGENT, offline, blocked) every proxied tile
+        # is a request to us that ends in a redirect somewhere else — two round
+        # trips per tile, dozens per pan, all through our worker threads. In
+        # that state the browser goes straight to the tile server instead.
+        tiles = map_renderer.tiles
+        return render_template(
+            "dashboard.html",
+            settings={
+                **settings,
+                "tile_proxy": tiles.usable_by_server(),
+                "tile_url": tiles.upstream_url(0, 0, 0) and tiles.url_template(),
+                "tile_attribution": tiles.attribution(),
+            },
+        )
 
     # ------------------------------ tiles proxy ----------------------- #
     # The interactive map fetches through here so the browser and the
@@ -71,25 +109,23 @@ def create_app(
     # technically consistent and empty.
     @app.get("/api/tiles/<int:z>/<int:x>/<int:y>.png")
     def tile_proxy(z: int, x: int, y: int):
-        import io as _io
-
-        img = None
+        raw = None
         try:
-            img = map_renderer.tiles.get(z, x, y)
+            # Bytes straight off the disk cache: decoding a PNG and re-encoding
+            # it for every tile of every pan was pure waste.
+            raw = map_renderer.tiles.get_bytes(z, x, y)
         except Exception as exc:  # never let a tile take the page down
             log.debug("tile %s/%s/%s failed: %s", z, x, y, exc)
 
-        if img is None:
+        if raw is None:
             upstream = map_renderer.tiles.upstream_url(z, x, y)
             if upstream:
                 return redirect(upstream, code=302)
             return jsonify({"error": "no tile"}), 404
 
-        buf = _io.BytesIO()
-        img.save(buf, format="PNG")
-        resp = Response(buf.getvalue(), mimetype="image/png")
-        # The server tracks real freshness; let the browser hold it briefly.
-        resp.headers["Cache-Control"] = "public, max-age=3600"
+        resp = Response(raw, mimetype="image/png")
+        # The server tracks real freshness; let the browser hold it a while.
+        resp.headers["Cache-Control"] = "public, max-age=86400"
         return resp
 
     # ------------------------------ status ----------------------------- #
@@ -118,6 +154,8 @@ def create_app(
                 "server_time": time.time(),
                 **registry.snapshot(),
                 "consumers": ws_server.describe(),
+                "streams_open": _stream_count["open"],
+                "http_threads": _threads,
                 "map_backend": map_renderer.last_backend,
                 "map_error": map_renderer.last_error,
                 "tile_error": map_renderer.tiles.last_error,
@@ -325,32 +363,50 @@ def create_app(
         fps = request.args.get("fps", type=float)
         min_period = 1.0 / fps if fps else 0.0
 
+        if not _stream_begin():
+            # Refusing here is the kind thing to do: one viewer sees a broken
+            # image and a clear reason, instead of everybody seeing a hub that
+            # has stopped responding.
+            return (
+                jsonify({
+                    "error": "too many live streams open on this hub",
+                    "open": _stream_count["open"],
+                    "hint": "close a feed, or raise HTTP_THREADS",
+                }),
+                503,
+            )
+
         def generate():
             version = -1
             last = 0.0
             idle_deadline = time.time() + 90
-            while True:
-                source = registry.source(uid)
-                if source is None:
-                    break  # camera removed or disabled while streaming
-                version, frame = source.latest.wait_next(version, timeout=5.0)
-                if frame is None:
-                    if time.time() > idle_deadline:
-                        break
-                    continue
-                idle_deadline = time.time() + 90
-                now = time.monotonic()
-                if min_period and now - last < min_period:
-                    continue
-                last = now
-                head = (
-                    f"--{BOUNDARY}\r\n"
-                    f"Content-Type: image/jpeg\r\n"
-                    f"Content-Length: {len(frame.payload)}\r\n"
-                    f"X-Frame-Timestamp: {frame.header.ts:.6f}\r\n"
-                    f"X-Frame-Seq: {frame.header.seq}\r\n\r\n"
-                ).encode("ascii")
-                yield head + frame.payload + b"\r\n"
+            try:
+                while True:
+                    source = registry.source(uid)
+                    if source is None:
+                        break  # camera removed or disabled while streaming
+                    version, frame = source.latest.wait_next(version, timeout=5.0)
+                    if frame is None:
+                        if time.time() > idle_deadline:
+                            break
+                        continue
+                    idle_deadline = time.time() + 90
+                    now = time.monotonic()
+                    if min_period and now - last < min_period:
+                        continue
+                    last = now
+                    head = (
+                        f"--{BOUNDARY}\r\n"
+                        f"Content-Type: image/jpeg\r\n"
+                        f"Content-Length: {len(frame.payload)}\r\n"
+                        f"X-Frame-Timestamp: {frame.header.ts:.6f}\r\n"
+                        f"X-Frame-Seq: {frame.header.seq}\r\n\r\n"
+                    ).encode("ascii")
+                    yield head + frame.payload + b"\r\n"
+            finally:
+                # Whether the viewer closed the tab, the camera vanished or the
+                # feed went quiet, the thread goes back to the pool here.
+                _stream_end()
 
         resp = Response(generate(), mimetype=f"multipart/x-mixed-replace; boundary={BOUNDARY}")
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"

@@ -52,7 +52,10 @@ const LAYER_ACCESSORS = {
   PolygonLayer: {
     getPolygon: (d) => d.polygon,
     getFillColor: (d) => d.color || [255, 255, 255],
-    // getLineColor / stroked can be set in props if needed
+    // Outline colour and extrusion height, used by the scene-area layers; a
+    // record without them draws exactly as before (flat, outline = fill).
+    getLineColor: (d) => d.line_color || d.color || [255, 255, 255],
+    getElevation: (d) => d.elevation || 0,
   },
   GeoJsonLayer: {}, // data is a GeoJSON FeatureCollection; styling via props
 };

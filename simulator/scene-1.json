@@ -1,0 +1,68 @@
+{
+  "center": [
+    0,
+    0,
+    2524
+  ],
+  "coords": {
+    "mode": "gps",
+    "origin": [
+      47.891605336516605,
+      2.16756820678711,
+      0
+    ]
+  },
+  "size": 5048.492146292356
+}
+{
+  "gps_camera_position": [
+    47.875368,
+    2.141132,
+    0
+  ],
+  "azimuth": 36,
+  "elevation": 30,
+  "fov_degrees": 80,
+  "width": 1280,
+  "height": 720,
+  "distance": 6000
+}
+{
+  "gps_camera_position": [
+    47.873641,
+    2.195892,
+    0
+  ],
+  "azimuth": 324,
+  "elevation": 25,
+  "fov_degrees": 90,
+  "width": 1280,
+  "height": 720,
+  "distance": 6000
+}
+{
+  "gps_camera_position": [
+    47.910014,
+    2.190742,
+    0
+  ],
+  "azimuth": 235,
+  "elevation": 40,
+  "fov_degrees": 70,
+  "width": 1280,
+  "height": 720,
+  "distance": 5000
+}
+{
+  "gps_camera_position": [
+    47.913121,
+    2.135639,
+    0
+  ],
+  "azimuth": 144,
+  "elevation": 30,
+  "fov_degrees": 60,
+  "width": 1280,
+  "height": 720,
+  "distance": 6000
+}

@@ -87,6 +87,10 @@
       </div>
       <div class="map-wrap">
         <div id="map"></div>
+        <div class="draw-banner hidden" id="pickBanner">
+          <b id="pickBannerText">Click on the map</b>
+          <button class="btn small" id="btnCancelPick">Cancel</button>
+        </div>
         <div class="draw-banner hidden" id="drawBanner">
           <b>Drag a square on the map</b> to mark the scene footprint — it becomes a cube.
           <button class="btn small" id="btnDrawManual">Enter coordinates instead</button>
@@ -252,6 +256,27 @@
       <button class="btn" id="btnCamCancel">Cancel</button>
       <button class="btn primary" id="btnCamSave">Add camera</button>
     </div>
+  </div>
+</div>
+
+<!-- ----------------------------- camera JSON ---------------------------- -->
+<!-- Everything the hub holds for one camera, live. Opened by the JSON button
+     on a feed card; it keeps updating while the camera changes. -->
+<div class="modal hidden" id="jsonModal">
+  <div class="modal-card wide">
+    <div class="json-head">
+      <h3 id="jsonTitle">Camera</h3>
+      <div class="tabs">
+        <div class="tab active" data-jsonview="node">Node config</div>
+        <div class="tab" data-jsonview="full">Everything</div>
+      </div>
+      <span class="spacer"></span>
+      <button class="btn small" id="btnJsonCopy">Copy</button>
+      <button class="btn small" id="btnJsonCopyFull">Copy with geometry</button>
+      <button class="btn small" id="btnJsonClose">Close</button>
+    </div>
+    <p class="small muted" id="jsonHint"></p>
+    <pre class="json-body" id="jsonBody"></pre>
   </div>
 </div>
 
