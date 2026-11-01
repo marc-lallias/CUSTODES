@@ -43,7 +43,7 @@ From `FrameHeader` (`camera_service/service/hub/protocol.py`). `None` fields are
 | `frame_bytes` | int | encoded frame size, always set |
 | `extra` | object | free-form; the hub adds `name` (camera label), `scene_id`, `scene` (scene name) — `hub_ws.py:Subscription` |
 
-skysim additionally sends `channels` (per its README); `FrameHeader.from_dict` ignores unknown top-level fields.
+The Pi node and skysim additionally send `channels` (`pi_camera_node.py`, skysim README); `FrameHeader.from_dict` ignores unknown top-level fields.
 
 ## Timestamp rules
 
@@ -52,13 +52,13 @@ skysim additionally sends `channels` (per its README); `FrameHeader.from_dict` i
 
 ## Errors and lifecycle
 
-- No acknowledgement; frames may be dropped by per-client queues (node and skysim: 2-frame queue dropping the oldest, per their docs).
+- No acknowledgement. Frames are dropped, oldest first, by bounded queues: node per client `maxsize=2` (`pi_camera_node.py:254`), hub per subscriber `max_queue=4` (`hub/sources/base.py:90`). skysim documents the same 2-frame policy.
 - Compatibility: no version field. Adding header fields is tolerated by `from_dict`.
 
 ## Verification
 
 - Definition: `camera_service/service/hub/protocol.py` (`FrameHeader`, `pack_frame`).
-- Copies/consumers: `detector/detection-service/detector/protocol.py`, `detector/detection-service/tools/mock_hub/protocol.py`, `consumer/consumer.py`, `pi/pi_camera_node.py`, `simulator/skysim/skysim/node_server.py`.
+- Copies/consumers: `detector/detection-service/detector/protocol.py` (byte-identical to the hub's), `detector/detection-service/tools/mock_hub/protocol.py` (differs), `consumer/consumer.py`, `pi/pi_camera_node.py`, `simulator/skysim/skysim/node_server.py`.
 - Tests: detector `tests/test_sync.py`, `tests/test_integration.py` (not run here).
 
 ## Related flows

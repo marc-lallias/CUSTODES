@@ -16,7 +16,7 @@ Reference downstream client of the [camera hub](camera-hub.md): connects to the 
 - CLI: `--url` (env `HUB_URL`, default `ws://localhost:8765`), `--cameras`, `--all`, `--fps`, `--save-dir` (env `SAVE_DIR`), `--duration`, `--print-every`.
 - Dockerfile: `camera_service/service/consumer/Dockerfile` (`CMD ["python", "consumer.py", "--all"]`).
 - Compose: service `consumer` (container `camera-consumer`), **profile `demo` only**, `depends_on: hub`, `HUB_URL=ws://hub:8765`.
-- A near-identical client also exists at `camera_service/service/hub/consumer.py`.
+- A related but **different** client exists at `camera_service/service/hub/consumer.py` (`diff` shows they differ); the detector's tests run a byte-identical copy of the hub/ variant (`detector/detection-service/tests/consumer.py`).
 
 ## Runtime
 
@@ -31,7 +31,7 @@ Reference downstream client of the [camera hub](camera-hub.md): connects to the 
 
 ## Testing and change impact
 
-- The detector's tests run `consumer.py` against the detector's simulated hub (detector README, "Tests").
+- The detector's `tests/test_integration.py` runs `tests/consumer.py` (copy of `hub/consumer.py`, not of this file) against the simulated hub.
 
 ## Unknowns / evidence
 

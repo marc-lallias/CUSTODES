@@ -1,3 +1,8 @@
+---
+type: index
+status: current
+confidence: verified
+---
 # About this vault
 
 This folder is both an **Obsidian vault** and a repository knowledge base for coding agents.

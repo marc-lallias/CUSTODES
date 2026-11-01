@@ -25,7 +25,8 @@ A user presses "Sync mp4 feeds" in the hub console, calls `POST /api/cameras/syn
 
 ## Failure and recovery
 
-- Restart happens under the registry lock. A subscriber's `camera_restarted` rebind logic exists, but whether `sync_restart` triggers rebinding for subscribers is not traced — Unknown.
+- Restart happens under the registry lock.
+- **Likely gap (inferred from code, not executed):** subscribers are stored per source object (`sources/base.py:subscribe`, `self._subs`). `sync_restart` replaces the source objects but emits only `sync_restart`. `ClientSession.on_registry_event` rebinds a subscription only on `camera_restarted` (`hub_ws.py:on_registry_event`), which the single-camera `restart_camera` emits (`registry.py:155`). Existing WebSocket subscriptions to the restarted mp4 cameras therefore appear to keep waiting on the stopped sources' queues until the client re-subscribes. That would affect the detector, which subscribes once per connection (`detector/detection-service/detector/hub_client.py:91`), and the console telemetry. Tracked in [audit findings](../tasks/documentation-audit-findings.md).
 
 ## Verification
 

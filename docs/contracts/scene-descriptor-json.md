@@ -32,7 +32,7 @@ Evidence: `camera_service/README.md` "Creating a scene"; `camera_service/service
 ## Variants
 
 - **Hub descriptor folder** (`cameras/*.json`): adds `name`, `colour`, `cameras` list; cameras placed by `gps_camera_position` / `gps` `[lat, lon, alt_m]`, `azimuth` (deg clockwise from north), `elevation` (deg above horizon), `distance` (m). Source: `cameras/cameras.json`.
-- **Hub export** (`scenes/scene-1.json`): `cameras` is an object keyed by uid (`cam_…`) with fields such as `camera_id`, `kind`, `url`, `gps`, `lat`, `lon`, `alt`, `azimuth_deg`, `elevation_deg`, `fov_degrees`, `range_m`, `height`, `enabled`, `pose_source`, `scene_id`. That this is the output of `/export` is inferred.
+- **Hub export / `scenes.json` entry** (`Scene.to_dict`, `model.py:478-489`; served by `GET /api/scenes/<id>/export`): descriptor + `scene_id`, `name`, `colour`, `created_at`, `cameras` as an object keyed by uid (`cam_…`). Camera fields from `CameraSpec.to_dict` include `uid`, `camera_id`, `scene_id`, `name`, `kind`, `url`, `video`, `fps`, `quality`, `gps`, `lat`, `lon`, `alt`, `azimuth_deg`, `elevation_deg`, `fov_degrees`, `width`, `height`, `range_m`, `enabled`. `simulator/skysim/scenes/scene-1.json` has exactly the top-level keys of this shape; skysim reads `cameras` as that object (`skysim/scene.py:169`) and derives each camera's WebSocket port from its `url` (`scene.py:141-146`).
 - **Node config** (`pi/pose_mock_*.json`, `/data/camera.json`): node pose; `gps_camera_position` required by current hub code.
 
 ## Verification

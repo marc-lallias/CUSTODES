@@ -31,8 +31,8 @@ contract_id: dashboard-browser-socketio
 
 | Event | Payload (verified keys) |
 |---|---|
-| `snapshot` | `dashboard.snapshot()` + `sphere_running` + `hub` (when hub client exists) |
-| `layers_updated` | `{"layers", ..., "overlap"}` |
+| `snapshot` | `dashboard.snapshot()` + `sphere_running` + `hub` (only when `HUB_ENABLED`; otherwise `hub` is `None` in `register_socket_events`, `app.py:128-131`) |
+| `layers_updated` | `{"layers","state","overlap"}` (broadcast) |
 | `scene_reloaded` | snapshot of the new scene (`publish_scene`) |
 | `hub_scenes` | `hub_import.info()` |
 | `dynamic_layer` | a LayerSpec (sphere demo or voxels) |

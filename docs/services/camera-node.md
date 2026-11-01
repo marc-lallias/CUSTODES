@@ -22,7 +22,8 @@ Runs on (or stands in for) one camera. Captures frames, stamps each with the cap
 ## Runtime
 
 - Port: `PORT` (default 8000), `HOST` 0.0.0.0.
-- Env defaults (Dockerfile): `CAMERA_ID`, `HOST`, `PORT`, `CAPTURE`, `FPS`, `QUALITY`, `WIDTH`, `HEIGHT`, `MAX_WIDTH`, `FILE=/data/mock.mp4`, `CONFIG_FILE=/data/camera.json`.
+- Env read by the node (`env(...)` in `pi_camera_node.py`): `CAMERA_ID`, `HOST`, `PORT`, `CAPTURE`, `DEVICE`, `FILE`, `FORMAT`, `FPS`, `QUALITY`, `WIDTH`, `HEIGHT`, `MAX_WIDTH`, `CONFIG_FILE`, `GPS`, `ALWAYS_CAPTURE`. Dockerfile defaults include `FILE=/data/mock.mp4`, `CONFIG_FILE=/data/camera.json`.
+- Capture idles when no client is connected unless `--always-capture` / `ALWAYS_CAPTURE=1`.
 - Compose (`camera_service/service/docker-compose.yml`): two mocks, `pi-mock-1` (`8001:8000`, `CAMERA_ID=pi_mock_1`) and `pi-mock-2` (`8002:8000`, `CAMERA_ID=pi_mock_2`), both `CAPTURE=file`.
 - Volumes (read-only, not stateful): `./cameras/source_mp4/camera_2.mp4` or `camera_3.mp4` → `/data/mock.mp4`; `./pi/pose_mock_1.json` or `pose_mock_2.json` → `/data/camera.json`.
 - Health check: none declared.
@@ -39,6 +40,7 @@ Runs on (or stands in for) one camera. Captures frames, stamps each with the cap
 
 - [Live frame streaming](../flows/live-frame-streaming.md)
 - [Camera pose update from a node](../flows/camera-pose-update.md)
+- Running it without Docker: [Local development](../operations/local-development.md)
 
 ## Testing and change impact
 
@@ -48,4 +50,6 @@ Runs on (or stands in for) one camera. Captures frames, stamps each with the cap
 ## Unknowns / evidence
 
 - Real Pi deployment (host, network, NTP) is not described in config — Unknown.
+- The camera README mentions a `--position` flag; the node has no such flag (verified against its argparse), and the hub ignores ENU-only poses.
+- Per-client queue: 2 frames, oldest dropped (`pi_camera_node.py:254, 323-332`).
 - `yolo-viewer/run-yolo.sh` contains hard-coded private LAN addresses for a node; treat as developer-local.

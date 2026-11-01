@@ -30,11 +30,11 @@ Verified in `ClientSession.dispatch` (`hub_ws.py:199-278`):
 | `list_scenes` | — | `{"op":"scenes","scenes":[...]}` |
 | `describe` | `camera_id` (uid or label) | `{"op":"camera_info", ...}` |
 | `describe_scene` | `scene_id` | `{"op":"scene_info","scene_id","scene","descriptor"}` |
-| `subscribe` | `cameras` (list, or `"*"`/omitted = all present and future), `payload` (`"jpeg"` default or `"none"`), `fps` (optional client-side cap) | `{"op":"subscribed","cameras","unknown","unknown_reasons","payload","fps","follow_all"}`, then one `camera_info` per camera, then binary frames |
+| `subscribe` | `cameras` (list, or `"*"`/omitted = all present and future), `payload` (`"jpeg"` default or `"none"`), `fps` (optional client-side cap) | `{"op":"subscribed","cameras","unknown","unknown_reasons","payload","fps","follow_all"}`; each subscription task also sends `{"op":"camera_info","camera_id","name","scene_id","scene","camera"}` before its first frame (`Subscription._pump`). The relative order of `subscribed` and `camera_info` is not guaranteed (separate asyncio tasks) |
 | `unsubscribe` | `cameras` | `{"op":"unsubscribed","cameras"}` |
 | `add_camera` | `scene_id` (optional if only one scene exists), camera fields | `{"op":"ok","action":"add_camera","camera_id","scene_id","camera"}` |
 | `remove_camera` | `camera_id` | `{"op":"ok","action":"remove_camera", ...}` |
-| `create_scene` | `scene` | `{"op":"ok","action":"create_scene", ...}` |
+| `create_scene` | `scene` object (or the scene fields at top level: `store.create_scene(data.get("scene") or data)`) | `{"op":"ok","action":"create_scene", ...}` |
 | `remove_scene` | `scene_id` | `{"op":"ok","action":"remove_scene", ...}` |
 | `sync_restart` | optional `scene_id` | `{"op":"ok","action":"sync_restart","restarted","start_at","in_s"}` |
 | `rescan` | — | `{"op":"ok","action":"rescan","result"}` |
@@ -50,15 +50,17 @@ Cameras may be named by `uid` (e.g. `cam_…`) or label; an ambiguous label is r
 ## Errors and lifecycle
 
 - Error shape: `{"op":"error","message":<text>, "request":<op>}`; `request` is present for failed ops (`ClientSession.error`). Unknown op → `unknown op '<op>'`.
-- No server-side retry; clients reconnect on their own: dashboard every `HUB_RECONNECT_S` (default 5 s); detector with backoff `reconnect_min_s`..`reconnect_max_s` (1..30 s in `config.yaml`); hub console starts at 1 s (`static/app.js`).
+- No server-side retry; clients reconnect on their own: dashboard every `HUB_RECONNECT_S` (default 5 s); detector with backoff `reconnect_min_s`..`reconnect_max_s` (1..30 s in `config.yaml`); hub console retries from 1 s doubling to 15 s (`static/app.js:connectWs`). The detector sends `list` immediately on every `registry_event` (`detector/detection-service/detector/hub_client.py:125-129`).
 - Dashboard batches bursts of `registry_event` into one `list` after a settle delay (`hub_client.py:_refresher`).
-- Frame back-pressure / drop policy per subscriber: see `Subscription` in `hub_ws.py` (queue from `source.subscribe()`); exact queue size not documented here — Unknown.
+- Frame back-pressure: each subscription reads its own queue from `FrameSource.subscribe()`, `maxsize = max_queue` (default 4); when full the **oldest frame is dropped** (`hub/sources/base.py:90,136,163`). The client `fps` cap skips frames in `Subscription._pump`.
+- Event back-pressure: each client's `registry_event` queue holds 64 messages; on overflow **new events are silently dropped** (`registry.py:watch`/`notify`, lines 48–63).
+- Subscriptions are bound to a specific source object. `camera_restarted` triggers a rebind; `sync_restart` does **not** emit `camera_restarted`, so existing subscriptions to mp4 cameras appear to stay bound to the stopped sources — inferred from code, not executed (see [Synchronised mp4 restart](../flows/mp4-sync-restart.md)).
 
 ## Verification
 
 - Producer: `camera_service/service/hub/hub_ws.py`, `registry.py`.
 - Consumers: `dashboard_service/service/hub_client.py:150-190`; `detector/detection-service/detector/hub_client.py:78-143`; `camera_service/service/consumer/consumer.py`.
-- Tests: `camera_service/test/test_edge.py` (needs a running hub on `ws://127.0.0.1:8765`); `dashboard_service/service/test/hub_import_test.py`; detector tests run against `tools/mock_hub`.
+- Tests: `camera_service/test/test_edge.py` (needs a running hub on `ws://127.0.0.1:8765`); `dashboard_service/service/test/hub_import_test.py`; detector tests run against `tools/mock_hub`, whose `hub_ws.py` is pinned by SHA-256 in `tests/test_integration.py:24,34` and is currently byte-identical to the hub's.
 
 ## Related flows
 

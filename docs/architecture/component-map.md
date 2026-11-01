@@ -25,4 +25,6 @@ confidence: verified
 
 The hub's map renderer can optionally import a project `src` package (`hub/src_shim.py`, `mapview.py`). The camera compose file has a commented-out mount `../your-project/src:/app/src:ro`.
 
-Links: [System overview](system-overview.md) · [Interface inventory](interface-inventory.md) · [Service registry](../services/README.md).
+Copied modules between services are listed in [Duplicated code](code-copies.md).
+
+Links: [System overview](system-overview.md) · [Interface inventory](interface-inventory.md) · [Duplicated code](code-copies.md) · [Service registry](../services/README.md).

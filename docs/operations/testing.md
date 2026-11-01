@@ -11,7 +11,7 @@ No tests were run while writing this note. The inventory below comes from readin
 
 | Test suite | Scope | Command | Dependencies | Evidence |
 |---|---|---|---|---|
-| Detector unit + integration | Motion, raycast vs reference DDA, camera model, tolerance, sync, outputs, debug sink, viewer, end-to-end against `tools/mock_hub` + `tools/mock_dashboard.py` | `python -m pytest` in `detector/detection-service/` | `requirements-dev.txt`; local sockets only (`tests/netguard.py`); optional torch | `pytest.ini` (`testpaths = tests`), `tests/test_*.py`, README "Tests" (claims 123 pass, `docs/test_results.txt`) |
+| Detector unit + integration | Motion, raycast vs reference DDA, camera model, tolerance, sync, outputs, debug sink, viewer, end-to-end against `tools/mock_hub` + `tools/mock_dashboard.py` | `python -m pytest` in `detector/detection-service/` | `requirements-dev.txt`; local sockets only (`tests/netguard.py`); optional torch | `pytest.ini` (`testpaths = tests`), `tests/test_*.py`, README "Tests" (claims 123 pass, `detector/detection-service/docs/test_results.txt`) |
 | Hub edge cases | WS API errors and edge cases | `python test_edge.py` | **running hub** on `ws://127.0.0.1:8765`; hard-coded `sys.path` `/home/claude/camera-service/...` | `camera_service/test/test_edge.py` |
 | Hub reconnect | `RemoteFrameSource` reconnect + clock re-sync | `python test_reconnect.py` | starts `pi_camera_node.py` subprocess; hard-coded paths | `camera_service/test/test_reconnect.py` |
 | Hub tiles | OSM tile path against a local tile server; renderer thread-safety | `python test_tiles.py` | local HTTP server; VTK; hard-coded paths | `camera_service/test/test_tiles.py` |

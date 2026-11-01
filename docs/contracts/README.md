@@ -15,7 +15,7 @@ Copy [_contract-template.md](_contract-template.md) for each verified interface 
 | [Camera frame envelope](camera-frame-envelope.md) | Hub, nodes, skysim | Hub, detector, consumer | WebSocket binary | `camera_service/service/hub/protocol.py` |
 | [Camera node protocol](camera-node-protocol.md) | Camera node, skysim | Camera hub | WebSocket :8000 / :6000–6003 | `pi/pi_camera_node.py`, `hub/sources/remote_source.py` |
 | [Hub REST API](hub-rest-api.md) | Camera hub | Hub console, dashboard proxy | HTTP :8080 | `camera_service/service/hub/web.py` |
-| [Detector → dashboard voxels](detector-dashboard-socketio.md) | Detector | Dashboard | Socket.IO :5000 | `detector/outputs/dashboard.py`, `socket_events.py` |
+| [Detector → dashboard voxels](detector-dashboard-socketio.md) | Detector | Dashboard | Socket.IO :5000 | `detector/detection-service/detector/outputs/dashboard.py`, `socket_events.py` |
 | [Dashboard browser Socket.IO](dashboard-browser-socketio.md) | Dashboard | Browser | Socket.IO :5000 | `dashboard_service/service/socket_events.py` |
 | [Dashboard HTTP API](dashboard-http-api.md) | Dashboard | Browser | HTTP :5000 | `dashboard_service/service/app.py` |
 | [Scene descriptor JSON](scene-descriptor-json.md) *(inferred)* | Camera hub | Hub importer, dashboard, skysim, nodes | JSON files | `cameras/cameras.json`, `hub/store.py` |

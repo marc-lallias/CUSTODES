@@ -18,6 +18,7 @@ confidence: verified
 | Which API or message do I use? | [Contract registry](contracts/README.md) |
 | What happens end to end? | [Flow registry](flows/README.md) |
 | How does it run and how do I test? | [Operations](operations/README.md) |
+| What code is copied between services? | [Duplicated code](architecture/code-copies.md) |
 | Why was it designed this way? | [Decisions](decisions/README.md) |
 | What is planned for later? | [Task registry](tasks/README.md) |
 | How does an agent document it? | [Prompts](prompts/README.md) |
@@ -39,5 +40,7 @@ Verified from code and configuration (see each note's evidence section).
 **Flows:** [Live frame streaming](flows/live-frame-streaming.md) · [Hub scenes to dashboard](flows/hub-scenes-to-dashboard.md) · [Detection voxels to dashboard](flows/detection-voxels-to-dashboard.md) · [Synchronised mp4 restart](flows/mp4-sync-restart.md) · [Camera pose update](flows/camera-pose-update.md)
 
 **Default ports:** hub HTTP 8080 / WS 8765 · camera node 8000 · dashboard 5000 · skysim cameras 6000–6003 / viewer 8090 · detector listens on none.
+
+**Architecture & operations:** [Duplicated code across services](architecture/code-copies.md) · [Local development](operations/local-development.md) · [Docker and runtime](operations/docker-runtime.md) · [Testing](operations/testing.md)
 
 **Open issues:** [Documentation audit findings](tasks/documentation-audit-findings.md)

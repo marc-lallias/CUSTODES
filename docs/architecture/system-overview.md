@@ -72,7 +72,7 @@ See the [Flow registry](../flows/README.md):
 
 ## Evidence and gaps
 
-- **Evidence:** the startup code for each service (`hub/app.py`, `dashboard_service/service/app.py`, `detector/__main__.py`, `skysim/__main__.py`, `pi/pi_camera_node.py`), the Compose files and the Dockerfiles listed in [Docker and runtime](../operations/docker-runtime.md).
+- **Evidence:** the startup code for each service (`hub/app.py`, `dashboard_service/service/app.py`, `detector/detection-service/detector/__main__.py`, `skysim/__main__.py`, `pi/pi_camera_node.py`), the Compose files and the Dockerfiles listed in [Docker and runtime](../operations/docker-runtime.md).
 - **Open questions:** see [Documentation audit findings](../tasks/documentation-audit-findings.md). The main ones:
   - What the canonical multi-service network topology is.
   - Whether the duplicate hub modules are dead code.

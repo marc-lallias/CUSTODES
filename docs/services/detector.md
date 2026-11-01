@@ -29,7 +29,7 @@ The service directory is `detector/detection-service/`. The top-level `detection
 ## Runtime
 
 - Ports: none (Dockerfile comment; no `ports:` in compose). `network_mode: host` for `detector`; demo stand-ins on network `cameras`.
-- Environment: `HUB_URL` (compose default `ws://127.0.0.1:8765`), `DASHBOARD_URL` (compose default `http://dashboard:5000`), `TORCH` build arg. `.env.example` documents `host.docker.internal` values.
+- Environment: `HUB_URL` (compose default `ws://127.0.0.1:8765`), `DASHBOARD_URL` (compose default `http://dashboard:5000`), `DETECTOR_CONFIG` (default path for `--config`, `detector/detection-service/detector/__main__.py:75`), `TORCH` build arg. `.env.example` documents `host.docker.internal` values.
 - Volumes: `./config.yaml:/app/config.yaml:ro`; `./debug:/app/debug` (written when `debug.enabled: true`, which the committed config sets).
 - Health check: none declared.
 
@@ -37,10 +37,10 @@ The service directory is `detector/detection-service/`. The top-level `detection
 
 | Direction | Other service | Contract | Evidence |
 |---|---|---|---|
-| Out (client) | [Camera hub](camera-hub.md) | [Hub WebSocket API](../contracts/hub-websocket-api.md): `list`, `subscribe` (`payload: "jpeg"`), `ping` | `detector/hub_client.py:90-143` |
-| In (frames) | Hub | [Camera frame envelope](../contracts/camera-frame-envelope.md) | `detector/protocol.py` |
-| Out (Socket.IO client) | [Dashboard](dashboard.md) | [Detector → dashboard voxels](../contracts/detector-dashboard-socketio.md) | `detector/outputs/dashboard.py` |
-| Out (files) | Debug viewer | `.npz` snapshots in `debug/` | `detector/outputs/debug_dump.py` |
+| Out (client) | [Camera hub](camera-hub.md) | [Hub WebSocket API](../contracts/hub-websocket-api.md): `list`, `subscribe` (`cameras` from `hub.cameras`, `payload: "jpeg"`, `fps` = `hub.max_fps` if set), `ping`; scenes filtered client-side by `hub.scenes` (`service.py:_on_state`) | `detector/detection-service/detector/hub_client.py:90-143`, `detector/detection-service/detector/service.py:249-257` |
+| In (frames) | Hub | [Camera frame envelope](../contracts/camera-frame-envelope.md) | `detector/detection-service/detector/protocol.py` |
+| Out (Socket.IO client) | [Dashboard](dashboard.md) | [Detector → dashboard voxels](../contracts/detector-dashboard-socketio.md) | `detector/detection-service/detector/outputs/dashboard.py` |
+| Out (files) | Debug viewer | `.npz` snapshots in `debug/` | `detector/detection-service/detector/outputs/debug_dump.py` |
 
 ## Important workflows
 
@@ -48,9 +48,10 @@ The service directory is `detector/detection-service/`. The top-level `detection
 
 ## Testing and change impact
 
-- `python -m pytest` in `detector/detection-service/` (`pytest.ini`: `testpaths = tests`). README reports 123 passing; recorded in `docs/test_results.txt` of that service. Not run during this documentation pass.
+- `python -m pytest` in `detector/detection-service/` (`pytest.ini`: `testpaths = tests`). README reports 123 passing; recorded in `detector/detection-service/docs/test_results.txt` of that service. Not run during this documentation pass.
 - `tests/netguard.py` and `conftest.py` exist; the README states a recorded run only opens sockets to hub and dashboard.
-- Breaking changes affect the dashboard voxel handler and `tools/mock_hub/` (which embeds a copy of the hub's `hub_ws.py`).
+- Test copies of other services' code: `tests/consumer.py` (= `camera_service/service/hub/consumer.py`), `tests/send_voxels.py` (= `dashboard_service/service/send_voxels.py`), `tools/mock_hub/hub_ws.py` (= hub `hub_ws.py`, SHA-256 pinned), `detector/detection-service/detector/protocol.py` (= hub `protocol.py`). See [Duplicated code](../architecture/code-copies.md).
+- Breaking changes affect the dashboard voxel handler and those copies.
 
 ## Unknowns / evidence
 

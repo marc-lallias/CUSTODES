@@ -40,14 +40,14 @@ Committed `config.yaml` enables `channels: [voxels, info]`; `detections` is opt-
 ## Lifecycle
 
 - Rate: `max_hz` (10) and `max_voxels` (4000, strongest first) in `config.yaml`.
-- Reconnection is handled by the sink base class (`reconnection=False` on the client; `outputs/base.py`).
+- Reconnection: the Socket.IO client has `reconnection=False`; the sink base class retries from `retry_s` (default 1 s) doubling to 30 s (`outputs/base.py:47,104-134`). Ticks arriving faster than `max_hz` are counted as `dropped`.
 - `detector_info` is sent once per connection and when the grid changes (`_info`).
 - `clear_on_exit: true` → `clear_voxels` on a clean shutdown.
-- Dashboard: `VOXEL_RESET_AFTER` (default 3 s, `config.py`) — stale-voxel reset; exact behaviour in `voxel_store.py` not traced here.
+- Dashboard: `VoxelStore(reset_after=Config.VOXEL_RESET_AFTER)` (default 3 s, `app.py:93-95`); `send_voxels.py` documents that cubes not refreshed within that time fade. Exact fade logic in `voxel_store.py` not traced.
 
 ## Verification
 
-- Producer: `detector/outputs/dashboard.py`; `dashboard_service/service/send_voxels.py`.
+- Producer: `detector/detection-service/detector/outputs/dashboard.py`; `dashboard_service/service/send_voxels.py` (byte-identical copy at `detector/detection-service/tests/send_voxels.py`).
 - Consumer: `dashboard_service/service/socket_events.py:126-141`.
 - Tests: detector `tests/test_outputs.py`, `tests/test_integration.py` (against `tools/mock_dashboard.py`, not the real dashboard).
 

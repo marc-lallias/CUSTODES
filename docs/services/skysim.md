@@ -22,10 +22,11 @@ Stands in for real camera nodes. Reads a scene exported by the hub, renders what
 
 ## Runtime
 
-- Ports: `6000-6003` (camera WebSockets; taken from each camera's `url` in the scene), `8090` (viewer, `network.viewer_port`). Compose publishes both ranges.
+- Ports: `6000-6003` (camera WebSockets; port parsed from each camera's `url`, `skysim/scene.py:141-146`), `8090` (viewer, `network.viewer_port`). Compose publishes both ranges.
 - Health check: Dockerfile polls `http://127.0.0.1:8090/api/state`.
 - Volumes: `./config:/app/config`, `./scenes:/app/scenes`, `./output:/app/output` (stateful output: truth log, probe output).
 - Env: `LOG_LEVEL`; optional `LP_NUM_THREADS`.
+- Truth log: `truth.log_file` in `sim_config.yaml` (default `null`; e.g. `/app/output/truth.jsonl`).
 
 ## Interfaces
 
@@ -47,4 +48,4 @@ Stands in for real camera nodes. Reads a scene exported by the hub, renders what
 ## Unknowns / evidence
 
 - Scene URLs are `ws://127.0.0.1:600x`. A hub running in its compose bridge network cannot reach those on its own loopback; how hub and skysim are meant to run together (both on the host? `network_mode`?) is Unknown.
-- That the scene file is produced by the hub's `GET /api/scenes/<id>/export` is **inferred** from the README wording and matching field names; not checked field by field.
+- The scene file has the shape of the hub's `GET /api/scenes/<id>/export` (`Scene.to_dict`): top-level keys match, cameras are a uid-keyed object. Whether `scene-1.json` was literally downloaded from that route is not provable from the repo.

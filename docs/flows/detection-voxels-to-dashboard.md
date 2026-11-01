@@ -12,8 +12,8 @@ The detector runs with at least `hit_threshold` cameras streaming. Goal: voxels 
 
 ## Sequence
 
-1. **Subscribe.** The [detector](../services/detector.md) connects to the hub, sends `list`, then `subscribe` with `cameras` from `hub.cameras` and `payload: "jpeg"`, and pings every `ping_every_s` (10 s) to measure clock offset (`detector/hub_client.py:78-143`).
-2. **Scene geometry.** Camera poses and scene boxes come from the `list` reply (`on_state(scenes, cameras)`); registry events trigger a fresh `list` (`hub_client.py:122-129`).
+1. **Subscribe.** The [detector](../services/detector.md) connects to the hub, sends `list`, then `subscribe` with `cameras` from `hub.cameras` and `payload: "jpeg"`, and pings every `ping_every_s` (10 s) to measure clock offset (`detector/detection-service/detector/hub_client.py:78-143`).
+2. **Scene geometry.** Camera poses and scene boxes come from the `list` reply (`on_state(scenes, cameras)` → `service.py:_on_state`, filtered by `hub.scenes`); every `registry_event` triggers an immediate fresh `list` (`hub_client.py:122-129`). The subscription itself is sent once per connection.
 3. **Sync.** Frames from different cameras are grouped when within `realtime.sync_tolerance_s` (0.10 s); frames older than `max_frame_age_s` are dropped (`config.yaml` `realtime:`).
 4. **Detect.** Per-camera motion (`motion.py`) → rays (`raycast.py`) → voxel hits (`voxel_grid.py`, `detect.py`), confirmed after `confirm_ticks`.
 5. **Emit.** `outputs/dashboard.py` re-maps voxels onto the dashboard's `cell_m` lattice and emits `voxel_update {"voxels": {"i,j,k": value}}` at up to `max_hz`, plus `detector_info` on change ([Detector → dashboard voxels](../contracts/detector-dashboard-socketio.md)).
@@ -23,7 +23,7 @@ The detector runs with at least `hit_threshold` cameras streaming. Goal: voxels 
 ## Failure and recovery
 
 - Hub reconnect: 1 → 30 s backoff (`config.yaml` `hub.reconnect_*`); README states a hub restart and a pose change are followed.
-- Dashboard reconnect: handled by the output base class (`outputs/base.py`).
+- Dashboard reconnect: output base class retries 1 s doubling to 30 s (`outputs/base.py:104-134`); ticks above `max_hz` are dropped, not queued.
 - Lagging camera: dropped, others stay real time (README "Tests").
 - `detector_info` / `detection_update` are silently ignored by the real dashboard (no handler).
 

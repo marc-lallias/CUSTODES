@@ -14,7 +14,7 @@ contract_id: hub-rest-api
 
 ## Transport
 
-- HTTP on `HTTP_PORT` (default 8080), bind `HTTP_HOST`. JSON bodies. No authentication in code.
+- HTTP on `HTTP_PORT` (default 8080), bind `HTTP_HOST`. Served by waitress in a thread (`threads=HTTP_THREADS`, `channel_timeout=600`); falls back to the Flask dev server if waitress is missing (`app.py:145-161`). JSON bodies. No authentication in code.
 
 ## Routes (verified in `web.py`)
 
@@ -26,13 +26,13 @@ contract_id: hub-rest-api
 | GET | `/api/stats` | per-camera stream and clock stats |
 | GET | `/api/state` | scenes + cameras + videos (console poll) |
 | GET, POST | `/api/scenes` | list / create |
-| GET, PATCH, DELETE | `/api/scenes/<scene_id>` | |
+| GET, PATCH, PUT, DELETE | `/api/scenes/<scene_id>` | PATCH and PUT share one handler (`web.py:232-233`) |
 | GET | `/api/scenes/<scene_id>/descriptor` | [Scene descriptor JSON](scene-descriptor-json.md) |
-| GET | `/api/scenes/<scene_id>/export` | full scene export (format not fully documented here) |
+| GET | `/api/scenes/<scene_id>/export` | `Scene.to_dict()`: descriptor + `scene_id`, `name`, `colour`, `created_at`, `cameras` (object keyed by uid) — the `scenes.json` shape (`web.py:223-230`, `model.py:478-489`) |
 | POST | `/api/scenes/import` | import `camera_x.json` descriptors |
 | GET | `/api/cameras` | |
 | POST | `/api/scenes/<scene_id>/cameras` | add a camera |
-| GET, PATCH, DELETE | `/api/cameras/<camera_id>` | |
+| GET, PATCH, PUT, DELETE | `/api/cameras/<camera_id>` | PATCH and PUT share one handler (`web.py:276-277`) |
 | POST | `/api/cameras/<camera_id>/move` | move to another scene |
 | POST | `/api/cameras/<camera_id>/restart` \| `/pause` \| `/resume` | |
 | POST | `/api/cameras/pause-all`, `/api/cameras/resume-all` | |
@@ -55,7 +55,7 @@ Mutating routes emit a `registry_event` on the [Hub WebSocket API](hub-websocket
 ## Verification
 
 - Producer: `camera_service/service/hub/web.py:82-515`.
-- Consumer: `dashboard_service/service/app.py:195-206`.
+- Consumer: `dashboard_service/service/app.py:171-206` (`_proxy_hub`, `camera_stream`, `camera_snapshot`).
 - Tests: `camera_service/test/test_dashboard.sh`, `integration_test.sh` — the latter calls `POST /api/cameras`, **which is not a route** (stale script).
 
 ## Related flows
