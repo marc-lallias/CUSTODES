@@ -5,7 +5,7 @@ confidence: verified
 ---
 # Project knowledge vault
 
-**Start here** for architecture discovery. This vault is initially a skeleton: populate it from verified repository evidence.
+**Start here** for architecture discovery. Populated from repository evidence; notes marked `inferred` or `Unknown` still need confirmation.
 
 ## Explore by question
 
@@ -30,4 +30,14 @@ confidence: verified
 
 ## Project-specific quick links
 
-Add real service, contract and flow notes after discovery. Do not add invented names or endpoints here.
+Verified from code and configuration (see each note's evidence section).
+
+**Services:** [Camera hub](services/camera-hub.md) · [Camera node](services/camera-node.md) · [Dashboard](services/dashboard.md) · [Detector](services/detector.md) · [skysim](services/skysim.md) *(dev)* · [Example consumer](services/hub-consumer-example.md) *(demo)*
+
+**Contracts:** [Hub WebSocket API](contracts/hub-websocket-api.md) · [Camera frame envelope](contracts/camera-frame-envelope.md) · [Camera node protocol](contracts/camera-node-protocol.md) · [Hub REST API](contracts/hub-rest-api.md) · [Detector → dashboard voxels](contracts/detector-dashboard-socketio.md) · [Dashboard browser Socket.IO](contracts/dashboard-browser-socketio.md) · [Dashboard HTTP API](contracts/dashboard-http-api.md) · [Scene descriptor JSON](contracts/scene-descriptor-json.md) · [skysim viewer API](contracts/skysim-viewer-api.md)
+
+**Flows:** [Live frame streaming](flows/live-frame-streaming.md) · [Hub scenes to dashboard](flows/hub-scenes-to-dashboard.md) · [Detection voxels to dashboard](flows/detection-voxels-to-dashboard.md) · [Synchronised mp4 restart](flows/mp4-sync-restart.md) · [Camera pose update](flows/camera-pose-update.md)
+
+**Default ports:** hub HTTP 8080 / WS 8765 · camera node 8000 · dashboard 5000 · skysim cameras 6000–6003 / viewer 8090 · detector listens on none.
+
+**Open issues:** [Documentation audit findings](tasks/documentation-audit-findings.md)

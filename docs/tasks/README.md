@@ -8,6 +8,7 @@ confidence: verified
 Plans live here so they **cannot be confused with current interfaces**.
 
 - [Backlog](backlog.md)
+- [Documentation audit findings](documentation-audit-findings.md) — open inconsistencies found while populating the vault
 - [Future agent automation ideas](automation-ideas.md)
 - [_task-template.md](_task-template.md)
 
