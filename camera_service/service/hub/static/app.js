@@ -371,9 +371,9 @@ function renderTree() {
       act("Edit", () => openSceneModal(scene)),
       act("Sync mp4s", () => syncRestart(scene.scene_id)),
       act("Copy JSON", async () => {
-        const d = await api(`/api/scenes/${scene.scene_id}/descriptor`);
+        const d = await api(`/api/scenes/${scene.scene_id}/export`);
         navigator.clipboard.writeText(JSON.stringify(d, null, 2));
-        toast("Descriptor copied", "ok");
+        toast(`Scene + ${cams.length} camera(s) copied`, "ok");
       }),
       act("3D", () => openScene3D(scene.scene_id)),
       act("Delete", () => deleteScene(scene), "danger"),

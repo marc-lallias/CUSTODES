@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky simulator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' rx='3' fill='%23ffb02e'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: "B612"; font-weight: 400; font-display: swap;
+  src: url("/static/fonts/b612-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "B612"; font-weight: 700; font-display: swap;
+  src: url("/static/fonts/b612-latin-700-normal.woff2") format("woff2"); }
+:root {
+  --bg: #1d2227; --panel: #242b31; --raised: #2d353c; --line: #3d474f; --rule: #30383f;
+  --text: #e8ecef; --dim: #9aa6af; --faint: #6b7780;
+  --accent: #ffb02e; --ok: #56d39a; --bad: #ff6b6b;
+  --radius: 10px; --radius-s: 5px;
+  font-family: "B612", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font-size: 13.5px; line-height: 1.45; }
+button { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
+  border-radius: var(--radius-s); padding: 5px 11px; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+button:focus-visible, input:focus-visible, img:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top { display: flex; align-items: center; gap: 14px 20px; flex-wrap: wrap; padding: 12px 20px;
+  background: var(--panel); border-bottom: 1px solid var(--line); }
+.top .flag { width: 14px; height: 14px; border-radius: 3px; background: var(--accent); flex: none; }
+.top h1 { margin: 0; font-size: 19px; font-weight: 700; }
+.top .origin { color: var(--dim); font-size: 12.5px; }
+.top .live { margin-left: auto; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; color: var(--dim);
+  font-size: 12.5px; }
+.top .live b { color: var(--text); font-weight: 400; font-size: 15px; margin-left: 4px; }
+.conn { display: inline-flex; align-items: center; gap: 7px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.dot.on { background: var(--ok); }
+.dot.off { background: var(--bad); }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; grid-template-rows: auto 1fr;
+  grid-template-areas: "view cams" "tables cams"; gap: 16px; padding: 16px 20px 24px; align-items: start; }
+.view { grid-area: view; min-width: 0; }
+.stage { position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
+  background: #141a1f; }
+#ov { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; cursor: grab; touch-action: none; }
+#ov.dragging { cursor: grabbing; }
+.stage .hint { position: absolute; left: 12px; bottom: 9px; margin: 0; font-size: 12px; color: rgba(236, 240, 243, .82);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .9); pointer-events: none; }
+.stage .waiting { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); margin: 0; }
+.stage .waiting[hidden] { display: none; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 26px; padding: 12px 2px 0; align-items: center; }
+.group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.group > .lbl { color: var(--dim); font-size: 12.5px; margin-right: 3px; }
+.swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; }
+label.tog { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin-right: 6px; }
+label.tog input { accent-color: var(--accent); margin: 0; }
+
+.cams { grid-area: cams; display: grid; gap: 12px; align-content: start; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.tile.active { border-color: var(--accent); }
+.tile .head { display: flex; align-items: center; gap: 9px; padding: 7px 10px; }
+.tile .bar { width: 4px; height: 18px; border-radius: 2px; flex: none; }
+.tile .name { font-weight: 700; font-size: 15px; }
+.tile .port { color: var(--dim); font-size: 12px; }
+.tile .status { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: 12px; }
+.tile img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #141a1f; cursor: pointer; }
+.tile .foot { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px 8px; color: var(--dim);
+  font-size: 12px; flex-wrap: wrap; }
+
+.tables { grid-area: tables; display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px 8px;
+  overflow-x: auto; }
+.card h2 { margin: 0 0 6px; font-size: 15px; font-weight: 700; }
+.card .note { margin: 0 0 8px; color: var(--dim); font-size: 12px; max-width: 72ch; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th { text-align: left; font-weight: 400; color: var(--dim); padding: 4px 8px; border-bottom: 1px solid var(--line);
+  white-space: nowrap; }
+td { padding: 5px 8px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+.n { text-align: right; }
+.seen { display: inline-flex; gap: 4px; }
+.seen span { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font-size: 11.5px; }
+.empty { color: var(--dim); padding: 10px 8px; }
+
+@media (max-width: 1180px) {
+  main { grid-template-columns: 1fr; grid-template-rows: auto; grid-template-areas: "view" "cams" "tables"; }
+  .cams { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tables { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .top, main { padding-left: 12px; padding-right: 12px; }
+  .cams { grid-template-columns: 1fr; }
+  .top .live { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="flag" id="flag"></div>
+  <h1 id="title">Sky simulator</h1>
+  <span class="origin" id="origin"></span>
+  <div class="live">
+    <span>Sim time<b id="simt">0.0 s</b></span>
+    <span>Overview<b id="ovfps">0.0</b> fps</span>
+    <span class="conn"><span class="dot" id="conn"></span><span id="connText">Connecting</span></span>
+    <button id="respawn" type="button">Respawn objects</button>
+  </div>
+</header>
+
+<main>
+  <div class="view">
+    <div class="stage">
+      <canvas id="ov" width="1280" height="720" aria-label="3D view of the scene from outside"></canvas>
+      <p class="hint" id="hint">Drag to orbit, shift-drag to pan, scroll to zoom, double-click to reset.</p>
+      <p class="waiting" id="waiting">Waiting for the first frame from the renderer.</p>
+    </div>
+    <div class="controls">
+      <div class="group"><span class="lbl">View</span>
+        <button type="button" data-preset="overview">Overview</button>
+        <button type="button" data-preset="top">Top down</button>
+      </div>
+      <div class="group" id="gThrough"><span class="lbl">Look through</span></div>
+      <div class="group" id="gFollow"><span class="lbl">Follow</span></div>
+      <div class="group"><span class="lbl">Show</span>
+        <label class="tog"><input type="checkbox" data-flag="frustums" checked>Fields of view</label>
+        <label class="tog"><input type="checkbox" data-flag="trails" checked>Trails</label>
+        <label class="tog"><input type="checkbox" data-flag="sight" checked>Sight lines</label>
+        <label class="tog"><input type="checkbox" data-flag="labels" checked>Labels</label>
+      </div>
+    </div>
+  </div>
+  <aside class="cams" id="cams" aria-label="Camera feeds"></aside>
+
+  <section class="tables">
+  <div class="card">
+    <h2>Flying objects</h2>
+    <p class="note">Ground truth. Pixel positions are where each object's centre projects in that camera's full-resolution image.</p>
+    <table>
+      <thead><tr><th>Object</th><th>Shape</th><th class="n">Speed</th><th class="n">Heading</th>
+        <th class="n">Altitude</th><th class="n">Latitude</th><th class="n">Longitude</th>
+        <th class="n">East</th><th class="n">North</th><th>Seen by (u, v)</th></tr></thead>
+      <tbody id="tObj"><tr><td class="empty" colspan="10">No objects yet.</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Cameras</h2>
+    <p class="note">Each camera reports its scene pose. The image comes from the true pose, offset by the configured GPS error.</p>
+    <table>
+      <thead><tr><th>Camera</th><th>Hub</th><th class="n">Frames/s</th><th class="n">Frames</th>
+        <th class="n">Dropped</th><th class="n">Render</th><th class="n">GPS error</th><th class="n">True position (E, N, U)</th></tr></thead>
+      <tbody id="tCam"></tbody>
+    </table>
+  </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const canvas = $("#ov");
+const ctx = canvas.getContext("2d");
+let scene = null, view = null, defaultView = null, ws = null;
+let drag = null, dirty = false, localChangeAt = 0, lastSeq = 0, preset = "overview";
+
+const fmt = (x, d = 1) => (x === null || x === undefined || Number.isNaN(x)) ? "–" : Number(x).toFixed(d);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function setConn(on, text) {
+  $("#conn").className = "dot " + (on ? "on" : "off");
+  $("#connText").textContent = text;
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => setConn(true, "Connected");
+  ws.onclose = () => { setConn(false, "Reconnecting"); setTimeout(connect, 1500); };
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === "string") onJson(JSON.parse(ev.data));
+    else onFrame(ev.data);
+  };
+}
+
+function onJson(msg) {
+  if (msg.type === "scene") onScene(msg);
+  else if (msg.type === "state") onState(msg);
+}
+
+function onScene(s) {
+  const first = scene === null;
+  scene = s;
+  document.documentElement.style.setProperty("--accent", s.colour || "#ffb02e");
+  $("#title").textContent = s.name;
+  document.title = `${s.name}, sky simulator`;
+  $("#origin").textContent = `Origin ${s.origin[0].toFixed(6)}, ${s.origin[1].toFixed(6)}`;
+  defaultView = { ...s.view, mode: "orbit" };
+  if (first) view = { ...s.view };
+  buildCameras();
+  buildFollow(s.objects);
+}
+
+function buildCameras() {
+  const box = $("#cams"), through = $("#gThrough");
+  box.innerHTML = "";
+  through.querySelectorAll("button").forEach((b) => b.remove());
+  for (const c of scene.cameras) {
+    const r = c.reported, t = c.true, err = c.gps_error.horizontal_m;
+    const tile = document.createElement("div");
+    tile.className = "tile";
+    tile.dataset.cam = c.camera_id;
+    tile.innerHTML = `
+      <div class="head"><span class="bar" style="background:${c.color}"></span>
+        <span class="name">${esc(c.camera_id)}</span><span class="port">ws :${c.port}</span>
+        <span class="status"><span class="dot"></span><span class="st">No hub</span></span></div>
+      <img alt="Live view of camera ${esc(c.camera_id)}, click to look through it" tabindex="0"
+           src="/camera/${encodeURIComponent(c.camera_id)}/preview.mjpg">
+      <div class="foot"><span>Azimuth ${fmt(r.azimuth)}°, elevation ${fmt(r.elevation)}°, fov ${fmt(r.fov_degrees)}°</span>
+        <span>${err > 0 ? `GPS error ${err.toFixed(2)} m at ${c.gps_error.bearing_deg.toFixed(0)}°` : "Exactly at GPS"}</span></div>`;
+    const img = tile.querySelector("img");
+    img.addEventListener("click", () => applyPreset("through", c.camera_id));
+    img.addEventListener("keydown", (e) => { if (e.key === "Enter") applyPreset("through", c.camera_id); });
+    box.appendChild(tile);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.preset = "through";
+    b.dataset.id = c.camera_id;
+    b.innerHTML = `<span class="swatch" style="background:${c.color}"></span>${esc(c.camera_id)}`;
+    b.addEventListener("click", () => applyPreset("through", c.camera_id));
+    through.appendChild(b);
+  }
+  syncButtons();
+}
+
+function buildFollow(objects) {
+  const g = $("#gFollow");
+  const ids = objects.map((o) => o.id).join(",");
+  if (g.dataset.ids === ids) return;
+  g.dataset.ids = ids;
+  g.querySelectorAll("button").forEach((b) => b.remove());
+  for (const o of objects) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.preset = "follow";
+    b.dataset.id = o.id;
+    b.innerHTML = `<span class="swatch" style="background:${o.color}"></span>${esc(o.id)}`;
+    b.addEventListener("click", () => applyPreset("follow", o.id));
+    g.appendChild(b);
+  }
+  syncButtons();
+}
+
+function applyPreset(name, id) {
+  if (!scene) return;
+  const flags = {};
+  for (const k of ["frustums", "trails", "sight", "labels"]) flags[k] = view ? view[k] : true;
+  const c = scene.roi.center, size = scene.roi.size;
+  if (name === "overview") view = { ...defaultView, ...flags };
+  else if (name === "top") view = { ...view, ...flags, mode: "orbit", target: [c[0], c[1], 0], az: 0, el: 89.5, dist: 2.1 * size, fov: 42 };
+  else if (name === "through") view = { ...view, ...flags, mode: "through", camera: id };
+  else if (name === "follow") view = { ...view, ...flags, mode: "follow", object: id, dist: 900, el: 18 };
+  preset = name === "through" || name === "follow" ? `${name}:${id}` : name;
+  markChanged();
+}
+
+function syncButtons() {
+  document.querySelectorAll("button[data-preset]").forEach((b) => {
+    const key = b.dataset.id ? `${b.dataset.preset}:${b.dataset.id}` : b.dataset.preset;
+    b.setAttribute("aria-pressed", String(key === preset));
+  });
+  document.querySelectorAll(".tile").forEach((t) => t.classList.toggle("active", preset === `through:${t.dataset.cam}`));
+  const hint = $("#hint");
+  if (view && view.mode === "through") hint.textContent = `Looking through ${view.camera} from its true pose, without sensor noise. Choose Overview to fly around.`;
+  else if (view && view.mode === "follow") hint.textContent = `Following ${view.object}. Drag to orbit around it, scroll to zoom.`;
+  else hint.textContent = "Drag to orbit, shift-drag to pan, scroll to zoom, double-click to reset.";
+  document.querySelectorAll("input[data-flag]").forEach((i) => { if (view) i.checked = !!view[i.dataset.flag]; });
+}
+
+function markChanged() { dirty = true; localChangeAt = performance.now(); syncButtons(); }
+
+setInterval(() => {
+  if (dirty && view && ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ op: "view", view }));
+    dirty = false;
+  }
+}, 50);
+
+async function onFrame(buf) {
+  const dv = new DataView(buf);
+  const n = dv.getUint32(0);
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+  if (header.seq <= lastSeq) return;
+  const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, 4 + n)], { type: "image/jpeg" }));
+  if (header.seq <= lastSeq) { bmp.close(); return; }
+  lastSeq = header.seq;
+  if (canvas.width !== header.w || canvas.height !== header.h) { canvas.width = header.w; canvas.height = header.h; }
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  drawLabels(header.labels || []);
+  $("#waiting").hidden = true;
+  if (!drag && !dirty && performance.now() - localChangeAt > 600 && header.view) {
+    view = { ...view, ...header.view };
+  }
+}
+
+function overlaps(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
+
+function drawLabels(labels) {
+  const order = { object: 0, camera: 1, landmark: 2 };
+  labels.sort((a, b) => order[a.k] - order[b.k]);
+  const placed = [];
+  ctx.lineJoin = "round";
+  for (const lb of labels) {
+    ctx.lineWidth = 2;
+    if (lb.k === "object") {
+      ctx.strokeStyle = "rgba(20,24,28,.85)"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(lb.x, lb.y, 10, 0, 2 * Math.PI); ctx.stroke();
+      ctx.strokeStyle = lb.c; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(lb.x, lb.y, 10, 0, 2 * Math.PI); ctx.stroke();
+    } else if (lb.k === "camera") {
+      ctx.strokeStyle = "#fff"; ctx.strokeRect(lb.x - 6, lb.y - 6, 12, 12);
+    }
+    ctx.font = '700 14px "B612", sans-serif';
+    const w1 = ctx.measureText(lb.t).width;
+    ctx.font = '400 12px "B612", sans-serif';
+    const w2 = lb.s ? ctx.measureText(lb.s).width + 6 : 0;
+    const w = w1 + w2 + 10, h = 18;
+    let spot = null;
+    for (const [dx, dy] of [[13, -24], [13, 6], [-13 - w, -24], [-13 - w, 6]]) {
+      const r = { x: lb.x + dx, y: lb.y + dy, w, h };
+      if (!placed.some((p) => overlaps(p, r))) { spot = r; break; }
+    }
+    if (!spot) { if (lb.k === "landmark") continue; spot = { x: lb.x + 13, y: lb.y - 24, w, h }; }
+    placed.push(spot);
+    ctx.fillStyle = lb.c; ctx.fillRect(spot.x, spot.y + 2, 3, 14);
+    ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(20,24,28,.9)";
+    ctx.font = '700 14px "B612", sans-serif';
+    ctx.strokeText(lb.t, spot.x + 8, spot.y + 14); ctx.fillStyle = "#fff"; ctx.fillText(lb.t, spot.x + 8, spot.y + 14);
+    if (lb.s) {
+      ctx.font = '400 12px "B612", sans-serif';
+      ctx.strokeText(lb.s, spot.x + 14 + w1, spot.y + 14); ctx.fillStyle = "#d2dae0"; ctx.fillText(lb.s, spot.x + 14 + w1, spot.y + 14);
+    }
+  }
+}
+
+function onState(s) {
+  $("#simt").textContent = s.t === null ? "–" : `${s.t.toFixed(1)} s`;
+  $("#ovfps").textContent = fmt(s.overview_fps);
+  if (scene && s.objects.length !== scene.objects.length ||
+      (scene && s.objects.some((o, i) => !scene.objects[i] || scene.objects[i].id !== o.id))) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ op: "scene" }));
+  }
+  const rows = s.objects.map((o) => `<tr>
+      <td><span class="swatch" style="background:${o.color}"></span>${esc(o.id)}</td>
+      <td>${esc(o.shape)} ${fmt(o.size_m, 1)} m</td>
+      <td class="n">${fmt(o.speed_mps)} m/s</td><td class="n">${fmt(o.heading_deg, 0)}°</td>
+      <td class="n">${fmt(o.lla[2], 0)} m</td><td class="n">${o.lla[0].toFixed(6)}</td><td class="n">${o.lla[1].toFixed(6)}</td>
+      <td class="n">${fmt(o.enu[0], 0)}</td><td class="n">${fmt(o.enu[1], 0)}</td>
+      <td><span class="seen">${o.seen_by.map((v) => `<span style="border-color:${v.color}">${esc(v.cam)} ${fmt(v.u, 0)}, ${fmt(v.v, 0)}</span>`).join("") || "–"}</span></td>
+    </tr>`).join("");
+  $("#tObj").innerHTML = rows || `<tr><td class="empty" colspan="10">No flying objects. Set objects.count in the config.</td></tr>`;
+  if (!scene) return;
+  const truthById = Object.fromEntries(scene.cameras.map((c) => [c.camera_id, c]));
+  $("#tCam").innerHTML = s.cameras.map((c) => {
+    const t = truthById[c.id];
+    const e = t ? t.gps_error.horizontal_m : 0, p = t ? t.true.enu : [0, 0, 0];
+    return `<tr><td><span class="swatch" style="background:${c.color}"></span>${esc(c.id)} <span style="color:var(--dim)">:${c.port}</span></td>
+      <td>${c.hub_clients ? `${c.hub_clients} connected` : "none"}</td>
+      <td class="n">${fmt(c.fps_actual)} / ${fmt(c.fps, 0)}</td><td class="n">${c.frames}</td><td class="n">${c.dropped}</td>
+      <td class="n">${fmt(c.render_ms)} ms</td><td class="n">${e.toFixed(2)} m</td>
+      <td class="n">${fmt(p[0], 1)}, ${fmt(p[1], 1)}, ${fmt(p[2], 2)}</td></tr>`;
+  }).join("");
+  for (const c of s.cameras) {
+    const tile = document.querySelector(`.tile[data-cam="${CSS.escape(c.id)}"]`);
+    if (!tile) continue;
+    tile.querySelector(".status .dot").className = "dot" + (c.hub_clients ? " on" : "");
+    tile.querySelector(".st").textContent = c.hub_clients
+      ? `Hub connected, ${fmt(c.fps_actual)} fps` : `No hub, preview ${fmt(c.fps_actual)} fps`;
+  }
+}
+
+/* ---------------- mouse: orbit, pan, zoom ---------------- */
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("pointerdown", (e) => {
+  if (!view || view.mode === "through") return;
+  drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2, v: JSON.parse(JSON.stringify(view)) };
+  canvas.setPointerCapture(e.pointerId);
+  canvas.classList.add("dragging");
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const k = canvas.width / canvas.clientWidth;
+  const dx = (e.clientX - drag.x) * k, dy = (e.clientY - drag.y) * k, v = drag.v;
+  if (drag.pan) {
+    const a = v.az * Math.PI / 180, s = v.dist * 0.0011;
+    const right = [Math.cos(a), -Math.sin(a)], fwd = [Math.sin(a), Math.cos(a)];
+    const t = v.mode === "follow" ? view.target : v.target;
+    view = { ...view, mode: "orbit", target: [t[0] - (right[0] * dx - fwd[0] * dy) * s, t[1] - (right[1] * dx - fwd[1] * dy) * s, t[2]] };
+    preset = "custom";
+  } else {
+    view = { ...view, az: ((v.az - dx * 0.25) % 360 + 360) % 360, el: Math.max(-10, Math.min(89.5, v.el + dy * 0.2)) };
+    if (!preset.startsWith("follow")) preset = "custom";
+  }
+  markChanged();
+});
+const endDrag = () => { drag = null; canvas.classList.remove("dragging"); };
+canvas.addEventListener("pointerup", endDrag);
+canvas.addEventListener("pointercancel", endDrag);
+canvas.addEventListener("wheel", (e) => {
+  if (!view || view.mode === "through") return;
+  e.preventDefault();
+  view = { ...view, dist: Math.max(40, Math.min(150000, view.dist * Math.exp(e.deltaY * 0.0012))) };
+  markChanged();
+}, { passive: false });
+canvas.addEventListener("dblclick", () => applyPreset("overview"));
+
+document.querySelectorAll("button[data-preset]").forEach((b) => {
+  if (!b.dataset.id) b.addEventListener("click", () => applyPreset(b.dataset.preset));
+});
+document.querySelectorAll("input[data-flag]").forEach((i) => i.addEventListener("change", () => {
+  if (!view) return;
+  view = { ...view, [i.dataset.flag]: i.checked };
+  markChanged();
+}));
+$("#respawn").addEventListener("click", () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ op: "respawn" })); });
+
+connect();
+</script>
+</body>
+</html>

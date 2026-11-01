@@ -220,6 +220,15 @@ def create_app(
         tools."""
         return jsonify(store.scene(scene_id).to_descriptor())
 
+    @app.get("/api/scenes/<scene_id>/export")
+    def export_scene(scene_id: str):
+        """A full, self-contained copy of the scene: everything in
+        ``to_descriptor()`` plus its name, colour and every camera, in the
+        same shape this scene has inside scenes.json. Round-trips back into a
+        new scene through Scene.from_dict, so this is what "copy the whole
+        scene" means — save it, hand it to someone else, or re-import it."""
+        return jsonify(store.scene(scene_id).to_dict())
+
     @app.patch("/api/scenes/<scene_id>")
     @app.put("/api/scenes/<scene_id>")
     def update_scene(scene_id: str):

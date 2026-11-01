@@ -1,0 +1,74 @@
+# skysim: simulated sky cameras
+
+Stands in for the real camera nodes. It reads a scene exported by the hub (for example `scenes/scene-1.json`), renders what every camera would see in a 3-D world (ground, sky with an azimuth/elevation grid, landmarks, flying objects), and serves each camera on the websocket port of its `url` with **exactly the protocol of `pi_camera_node.py`**. A web viewer shows the whole scene from outside.
+
+## Quick start
+
+```bash
+docker compose up --build
+```
+
+* Cameras: `ws://127.0.0.1:6000` to `6003`, the ports from the scene's `url`s. Point the hub at the same scene as usual.
+* Viewer: http://localhost:8090
+* Settings: `config/sim_config.yaml`, every key commented. Saving the file applies the `image` and `objects` sections immediately; other sections need `docker compose restart`.
+* Another scene: drop it into `scenes/` and set `scene:` in the config.
+
+Without Docker (Linux, Python 3.10+): `pip install -r requirements.txt`, then `python -m skysim --config config/sim_config.yaml`.
+
+## What the hub receives
+
+The same messages as `pi_camera_node.py`: the `hello` on connect (camera id, device clock, fps, quality, format, reported config), then `hello`, `time_sync` (`t1`, `t2`, `t3`, `monotonic`), `set` (quality clamped to 10..95), `get_config` and `ping`. Frames are a 4-byte big-endian header length, the compact JSON header (`camera_id`, `seq`, `ts`, `ts_source`, `ts_error`, `width`, `height`, `channels`, `format`, `extra`, `payload_bytes`, `frame_bytes`) and the JPEG/PNG/raw payload. Each client has a 2-frame queue that drops the oldest frame.
+
+* **Reported vs. true pose.** A camera always reports the scene's GPS, azimuth, elevation and fov. The image is rendered from its *true* pose: with `cameras.gps_error_m: r` the camera stands on a circle of radius `r` around the GPS point at a random (seeded) bearing. `0` means exactly at the GPS point. There are similar settings for altitude, azimuth, elevation and roll errors, plus per-camera overrides.
+* **Time.** Every frame is rendered for its exact capture instant `ts`, and all cameras share the same `k / fps` grid (`synchronized: true`). If the machine can't keep up, frames are dropped. A frame is never stamped late. `clock_offset_ms` and `timestamp_jitter_ms` let you exercise the hub's clock sync.
+* **fps / quality** come from the config. With `hub_can_override: true`, the hub's `hello`/`set` values are obeyed, as on the real node.
+
+## Accuracy
+
+Conventions: local metres are east/north/up from the scene origin, converted with exact WGS84 (geodetic → ECEF → ENU, including Earth curvature). Azimuth is clockwise from north, elevation is above the camera's own horizon, `fov_degrees` is horizontal (`cameras.fov_axis`), and altitudes are ellipsoidal. The ground sits 2 m below cameras at altitude 0.
+
+`python tools/check_accuracy.py --save output/accuracy` renders test targets with the simulator's own code and compares them to the ideal pinhole model:
+
+| camera | spheres vs. projection (max / rms) | sky grid vs. true az/el (max / rms) | depth buffer |
+|---|---|---|---|
+| NE | 0.135 / 0.076 px | 0.078 / 0.053 px | ≤ 1.8 m |
+| NW | 0.102 / 0.053 px | 0.122 / 0.046 px | ≤ 1.7 m |
+| SE | 0.186 / 0.092 px | 0.182 / 0.071 px | ≤ 2.4 m |
+| SW | 0.113 / 0.054 px | 0.093 / 0.045 px | ≤ 2.1 m |
+
+The residual is raster quantization of the test targets. Objects smaller than `image.min_mesh_px` (default 6 px) are drawn as exact sub-pixel footprints at their projected centre; larger ones are real 3-D meshes.
+
+**Check the hub's GPS → metres conversion.** For this scene, a spherical flat-earth formula (R = 6371 km) misplaces the cameras by 6 to 9 m east–west compared with exact WGS84. Using local ellipsoid radii brings it down to 1 to 1.3 m. The tool prints the table for any scene.
+
+## Viewer and HTTP endpoints
+
+The page (port 8090) shows a live 3-D view you can orbit, pan and zoom, with fields of view, trails, sight lines (which camera sees which object) and labels. There are presets for overview, top-down, looking through any camera and following any object. It also has a live tile per camera with ground-truth rings, the objects' exact positions (local metres, GPS, which cameras see them and at which pixel), and camera statistics.
+
+| endpoint | |
+|---|---|
+| `/api/scene`, `/api/state` | static scene (reported and true poses) and live ground truth, JSON |
+| `/api/overview.jpg?mode=&camera=&object=&az=&el=&dist=&fov=&target=x,y,z` | one overview image |
+| `/camera/<id>.jpg`, `/camera/<id>.mjpg` | full-resolution frame / stream, as the hub gets it |
+| `/camera/<id>/preview.mjpg` | small stream with truth rings |
+| `POST /api/respawn` | new random objects |
+
+## Ground truth
+
+Set `truth.log_file: /app/output/truth.jsonl` to write one line per frame sent to a hub:
+
+```json
+{"camera_id":"NE","seq":34,"ts":1790370000.4,"t_capture":1790370000.4,"t_sim":28.1,
+ "objects":[{"id":"O1","u":850.21,"v":513.02,"depth":3569.1,"diameter_px":3.07,"in_image":true,
+             "drawn":"splat","occluded":false,"enu":[-315.2,662.0,1543.1],"lla":[47.894794,2.160605,1543.3]}]}
+```
+
+`u`, `v` are pixel coordinates with (0, 0) at the top-left corner of the top-left pixel, so the first pixel's centre is (0.5, 0.5).
+
+## Tools
+
+* `tools/hub_probe.py --scene scenes/scene-1.json --seconds 5 --truth output/truth.jsonl --out output/probe`: connects like the hub (handshake, clock sync, `get_config`, frames). It checks every header, measures fps and latency, and saves frames, a contact sheet and zoomed crops with the truth position marked. It also works against real nodes.
+* `tools/check_accuracy.py`: the accuracy check above.
+
+## Performance
+
+Rendering runs on the CPU (Mesa llvmpipe through EGL), so no GPU or display is needed. Mesa uses all cores (`LP_NUM_THREADS` limits it) and noise and encoding run in one thread per camera. In the 1-CPU test sandbox, with a hub on all four cameras, each camera delivered 3.75 to 5 fps of its 15, dropped on the time grid. A multi-core machine gets much closer to the configured rate. With an NVIDIA GPU, run the container with the NVIDIA runtime and VTK's EGL window uses the GPU.

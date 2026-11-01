@@ -1,0 +1,3 @@
+# Only for viewer/debug_viewer.py (runs on the machine with the screen).
+numpy>=1.26
+pyvista>=0.43

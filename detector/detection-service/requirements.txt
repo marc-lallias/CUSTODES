@@ -1,0 +1,6 @@
+# The service. Nothing else is needed to run it on NumPy.
+numpy>=1.26
+pillow>=10.0
+pyyaml>=6.0
+websockets>=12.0
+python-socketio[asyncio_client]>=5.8

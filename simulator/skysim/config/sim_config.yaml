@@ -1,0 +1,121 @@
+# skysim configuration
+# Every key is optional: anything you leave out uses the built-in default shown
+# here.  The `image` and `objects` sections are applied live when you save this
+# file; the other sections need a restart.
+#
+# Conventions (same as the scene file and pi_camera_node.py):
+#   local metres  x = east, y = north, z = up, from the scene origin (exact WGS84)
+#   azimuth       compass bearing, degrees clockwise from north
+#   elevation     degrees above the camera's own horizon
+#   fov_degrees   horizontal field of view (see cameras.fov_axis)
+#   altitude      metres above the WGS84 ellipsoid
+
+# Scene exported by the hub.  Only the GPS origin, the scene box and the
+# cameras are used.  Relative paths are relative to this file.
+scene: ../scenes/scene-1.json
+
+# Same seed = same GPS-error bearings, same objects, same noise.
+seed: 42
+
+network:
+  bind_host: 0.0.0.0        # listen on every interface
+  viewer_port: 8090         # web viewer: http://localhost:8090
+  ws_compression: false     # permessage-deflate on the camera websockets (JPEG doesn't compress)
+
+cameras:
+  # Where each camera REALLY is, compared with what it reports.
+  # 0 = exactly at the scene's GPS position.  r > 0 = somewhere ON a
+  # horizontal circle of radius r metres around it, at a random (seeded)
+  # bearing.  The node keeps REPORTING the scene GPS, like a real camera
+  # with an imperfect GPS; the image is rendered from the true position.
+  gps_error_m: 0.0
+  altitude_error_m: 0.0     # true altitude = reported + random in [-x, +x]
+  azimuth_error_deg: 0.0    # same idea for the pointing
+  elevation_error_deg: 0.0
+  roll_error_deg: 0.0       # 0 = image rows parallel to the camera's horizon
+  fov_axis: horizontal      # what fov_degrees measures: horizontal | vertical | diagonal
+  include_disabled: false   # also serve cameras marked "enabled": false in the scene
+
+  fps: 15                   # frames per second of every camera
+  jpeg_quality: 80
+  format: jpeg              # jpeg | png | raw (uncompressed BGR), like pi_camera_node --format
+  hub_can_override: false   # true = obey the fps / quality the hub asks for (hello, set)
+  always_capture: false     # render even when nobody is connected
+  synchronized: true        # all cameras expose at the same instants (k / fps)
+  clock_offset_ms: 0.0      # the simulated device clock runs this far ahead of the host clock
+  timestamp_jitter_ms: 0.0  # random error (1 sigma) added to each frame's ts
+
+  # Per-camera overrides of any key above, by camera_id or uid.
+  overrides: {}
+  #  NE:
+  #    gps_error_m: 2.5
+  #    fps: 10
+
+objects:
+  count: 3                  # number of random flying objects
+  shape: drone              # drone | plane | sphere | box
+  size_m: 12.0              # largest dimension (span) in metres; a number or a range [min, max].
+                            # A 6 m drone is ~1.5 px at 3.5 km: after lens blur and JPEG it all but vanishes
+  speed_mps: 25.0           # a number or a range [min, max]
+  color: "#2b2f33"          # paint the cameras see (dark = silhouette against the sky, like real
+                            # aircraft); auto = a different bright colour per object.  The viewer
+                            # always gives each object its own colour to tell them apart
+  trajectory: wander        # wander | straight | circle
+  turn_rate_deg_s: 15.0     # wander: maximum turn rate
+  max_climb_deg: 20.0       # wander / straight: steepest climb or dive
+  zone:                     # where random objects fly
+    mode: coverage          # coverage = seen by >= min_cameras | scene = whole scene box | box
+    min_cameras: 2
+    min_altitude_m: 150
+    max_altitude_m: 3000
+    box_center: [0, 0, 1500]      # mode box, local metres
+    box_size: [4000, 4000, 2000]
+  # Hand-placed objects, added to the random ones.
+  custom: []
+  #  - id: P1
+  #    shape: plane
+  #    size_m: 30
+  #    speed_mps: 55
+  #    trajectory: straight         # flies its line again once it has left the zone
+  #    start_enu: [-3000, 300, 900] # local metres east, north, up
+  #    heading_deg: 80
+  #  - id: C1
+  #    shape: sphere
+  #    size_m: 12
+  #    trajectory: circle
+  #    start_enu: [800, -200, 1400] # centre of the circle
+  #    circle_radius_m: 500
+
+image:
+  noise_sigma: 3.0          # Gaussian sensor noise in grey levels (0 = none)
+  salt_pepper: 0.0          # fraction of pixels forced to black or white
+  blur_sigma_px: 0.6        # lens blur (Gaussian), pixels
+  brightness_flicker: 0.0   # per-frame gain jitter, e.g. 0.02 = 2 %
+  min_mesh_px: 6.0          # smaller objects are drawn sub-pixel at their exact position,
+                            # bigger ones as real 3-D meshes
+
+world:
+  ground_altitude_m: -2.0   # ground height (ellipsoidal); cameras at alt 0 stand 2 m above it
+  ground_half_size_m: 12000
+  ground_texture_px: 4096
+  ground_image: null        # optional orthophoto (path inside the container) ...
+  ground_image_bounds: null # ... and its [south, west, north, east] in degrees
+  sky_grid: true            # azimuth / elevation grid painted on the sky
+  sky_px_per_deg: 17
+  sun_azimuth_deg: 160
+  sun_elevation_deg: 50
+  landmarks: default        # default | none | a list like:
+  #  - {name: Tower, type: mast, gps: [47.8890, 2.1650, 0], height_m: 300}
+  #  - {name: Balloon, type: sphere, enu: [500, 800, 1200], size_m: 40, color: "#ff00ff"}
+  # types: mast | sphere | box | cone | octahedron
+
+viewer:
+  enabled: true
+  fps: 10                   # 3-D overview frame rate
+  width: 1280
+  height: 720
+  preview_width: 480        # camera tiles in the viewer
+  preview_fps: 8            # tile rate while no hub is connected
+
+truth:
+  log_file: null            # e.g. /app/output/truth.jsonl: one JSON line per frame sent to a hub

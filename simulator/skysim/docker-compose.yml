@@ -1,0 +1,16 @@
+services:
+  skysim:
+    build: .
+    image: skysim:latest
+    container_name: skysim
+    ports:
+      - "6000-6003:6000-6003"   # camera websockets: the hub connects to ws://127.0.0.1:600x as in the scene
+      - "8090:8090"             # web viewer: http://localhost:8090
+    volumes:
+      - ./config:/app/config    # edit sim_config.yaml: image/objects apply live
+      - ./scenes:/app/scenes
+      - ./output:/app/output    # truth log, probe output
+    environment:
+      LOG_LEVEL: INFO
+      # LP_NUM_THREADS: "8"     # CPU threads Mesa uses to render (default: all cores)
+    restart: unless-stopped

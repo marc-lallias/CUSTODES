@@ -1,0 +1,77 @@
+connected: cameras ['cam_a1b2c3d4', 'cam_e5f6a7b8', 'cam_c9d0e1f2']
+  scene Synthetic sky: 1500 m cube at 47.90000,1.90000
+    south_west   file    47.89370,1.89064  az 45°  el 30°  fov 90°  state=live
+    south_east   file    47.89370,1.90936  az 315°  el 30°  fov 90°  state=live
+    north        file    47.90719,1.90000  az 180°  el 30°  fov 90°  state=live
+<< {'op': 'subscribed', 'cameras': ['cam_a1b2c3d4', 'cam_c9d0e1f2', 'cam_e5f6a7b8'], 'unknown': [], 'unknown_reasons': {}, 'payload': 'jpeg', 'fps': None, 'follow_all': True}
+
+cam_a1b2c3d4 is in scene Synthetic sky; its descriptor:
+{
+  "center": [
+    0.0,
+    0.0,
+    750.0
+  ],
+  "size": 1500.0,
+  "coords": {
+    "mode": "gps",
+    "origin": [
+      47.9,
+      1.9,
+      100.0
+    ]
+  }
+}
+
+cam_e5f6a7b8 is in scene Synthetic sky; its descriptor:
+{
+  "center": [
+    0.0,
+    0.0,
+    750.0
+  ],
+  "size": 1500.0,
+  "coords": {
+    "mode": "gps",
+    "origin": [
+      47.9,
+      1.9,
+      100.0
+    ]
+  }
+}
+
+cam_c9d0e1f2 is in scene Synthetic sky; its descriptor:
+{
+  "center": [
+    0.0,
+    0.0,
+    750.0
+  ],
+  "size": 1500.0,
+  "coords": {
+    "mode": "gps",
+    "origin": [
+      47.9,
+      1.9,
+      100.0
+    ]
+  }
+}
+cam_e5f6a7b8 seq 4      ts 1791394830.158 (2026-10-07T17:40:30.157Z) src playback          lag    3.3 ms  median    3.2 ms    12 KB
+cam_c9d0e1f2 seq 4      ts 1791394830.191 (2026-10-07T17:40:30.190Z) src playback          lag    3.0 ms  median    3.0 ms    12 KB
+cam_a1b2c3d4 seq 5      ts 1791394830.250 (2026-10-07T17:40:30.250Z) src playback          lag    3.3 ms  median    3.3 ms    12 KB
+cam_e5f6a7b8 seq 9      ts 1791394830.783 (2026-10-07T17:40:30.782Z) src playback          lag    3.4 ms  median    3.2 ms    12 KB
+cam_c9d0e1f2 seq 9      ts 1791394830.816 (2026-10-07T17:40:30.815Z) src playback          lag    2.9 ms  median    3.0 ms    12 KB
+cam_a1b2c3d4 seq 10     ts 1791394830.875 (2026-10-07T17:40:30.875Z) src playback          lag    2.7 ms  median    3.4 ms    12 KB
+cam_e5f6a7b8 seq 14     ts 1791394831.408 (2026-10-07T17:40:31.407Z) src playback          lag    2.6 ms  median    3.2 ms    12 KB
+cam_c9d0e1f2 seq 14     ts 1791394831.441 (2026-10-07T17:40:31.440Z) src playback          lag    3.0 ms  median    3.0 ms    12 KB
+cam_a1b2c3d4 seq 15     ts 1791394831.500 (2026-10-07T17:40:31.500Z) src playback          lag    2.8 ms  median    3.3 ms    12 KB
+cam_e5f6a7b8 seq 19     ts 1791394832.033 (2026-10-07T17:40:32.032Z) src playback          lag    3.2 ms  median    3.2 ms    12 KB
+cam_c9d0e1f2 seq 19     ts 1791394832.066 (2026-10-07T17:40:32.065Z) src playback          lag    2.9 ms  median    3.1 ms    12 KB
+cam_a1b2c3d4 seq 20     ts 1791394832.125 (2026-10-07T17:40:32.125Z) src playback          lag    2.7 ms  median    3.1 ms    12 KB
+
+--- summary ---
+cam_a1b2c3d4     24 frames  lag median    3.0 ms  max    5.3 ms
+cam_c9d0e1f2     24 frames  lag median    3.0 ms  max    6.2 ms
+cam_e5f6a7b8     24 frames  lag median    3.2 ms  max   17.5 ms

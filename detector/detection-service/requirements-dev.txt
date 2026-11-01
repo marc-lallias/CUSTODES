@@ -1,0 +1,6 @@
+# Tests, the simulated hub, the stand-in dashboard, the charts.
+-r requirements.txt
+-r requirements-viewer.txt
+pytest>=8.0
+python-socketio[client]>=5.8      # the synchronous client your send_voxels.py uses
+matplotlib>=3.8

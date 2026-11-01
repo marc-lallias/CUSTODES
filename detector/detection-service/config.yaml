@@ -1,0 +1,146 @@
+# Flying-object detection service: the one config file.
+#
+# Every key is optional; what is written here are the defaults.
+# ${NAME:-default} reads an environment variable (docker-compose uses it for
+# the two addresses). Check a file without starting anything:
+#     python -m detector --config config.yaml --check
+
+# ---------------------------------------------------------------- detection
+voxel_size: 10.0        # metres. THE knob: bigger voxels forgive worse camera
+                        # positions / calibration / timing, and place objects
+                        # more coarsely. Half a voxel is the rule of thumb for
+                        # how far off a ray may be (README, "Tolerance").
+hit_threshold: 2        # how many CAMERAS must see motion through the same
+                        # voxel. 2 is the minimum that locates anything; with
+                        # 4+ cameras, 3 removes nearly all chance crossings.
+floor_voxels: 2         # voxel layers above the ground to ignore (traffic,
+                        # trees, people). 2 x 10 m = nothing below 20 m.
+confirm_ticks: 2        # a detection is reported once it has been found this
+                        # many ticks in a row. 1 = report immediately.
+min_agreement: 0.6      # a camera that has a voxel in view and sees nothing
+                        # move there counts AGAINST it: a voxel needs this
+                        # share of the cameras that can see it (and never
+                        # fewer than hit_threshold). 4 cameras in view -> 3
+                        # must agree; 2 or 3 in view -> 2. 0 = off.
+
+backend: numpy          # numpy | torch
+device: auto            # torch only: auto | cpu | cuda | cuda:0 | mps
+geodesy: wgs84          # where the cameras are: wgs84 = from their GPS position,
+                        # exactly. flat = the hub's flat-earth metres as they are
+                        # (4-7 m off for a camera 3 km from the scene origin).
+
+# ------------------------------------------------------------------- motion
+# What each camera adds up, the way ray_voxel.cpp does: a pixel that changed by
+# more than `threshold` adds its change to every voxel on its ray, and voxels
+# where the changes of several cameras pile up are the result.
+motion:
+  threshold: auto       # how much a pixel must change to count. auto = 1.5 x the
+                        # camera's own measured noise. The C++ uses 2 grey levels,
+                        # which is that same ratio on the frames it was tuned on;
+                        # a quieter or noisier camera needs a different number,
+                        # and auto finds it. A number here pins it (0..255).
+                        # It is meant to be LOW: faint changes are what add up.
+  background_alpha: 0.1 # what a frame is compared with. 1.0 = the previous
+                        # frame, exactly as the C++. Below 1 = a running average
+                        # of the last ~1/alpha frames. A far plane moves under
+                        # half a pixel per frame: against the previous frame it
+                        # shows a sliver of its contrast, against the average
+                        # all of it. A camera needs 3/alpha frames after a
+                        # (re)start before it is believed.
+  memory_s: 0.3         # changes are added up over this long. The C++ never
+                        # forgets (.inf); a live service has to. Longer finds
+                        # fainter objects but places moving ones further behind.
+  sigma: 6.0            # how far a camera's added-up evidence must stand above
+                        # its usual level, in units of how much that level
+                        # fluctuates. 5 finds fainter objects and a few false ones.
+  cap: 5.0              # the most one frame may add, in units of the camera's
+                        # noise, so that a one-frame flash cannot pass for an
+                        # object. 0 = no limit, as the C++.
+  pool: 1               # keep the sums at 1/pool resolution: 2 = about a third
+                        # less CPU, a little less sensitive to small far objects
+  decode_reduce: 1      # decode JPEGs at 1/1, 1/2, 1/4 or 1/8 size. Cheap CPU
+                        # saver for HD streams, but small objects get fainter.
+  max_rays_per_camera: 16    # strongest spots per camera that cast a ray each tick
+  max_motion_fraction: 0.25  # more of the picture than this changing at once
+                             # is the camera, not the sky: start that camera over
+  reset_after_s: 2.0    # forget a camera's reference frame after such a gap
+
+rays:
+  min_range_m: 20       # ignore anything closer to a camera than this
+                        # (insects, rain, the camera's own surroundings)
+  use_hub_range: false  # false = every ray runs to the far edge of the box, as
+                        # in the original C++. true = stop each ray at its
+                        # camera's own range_m from the hub. CAREFUL: if the
+                        # boxes are bigger than those ranges, rays stop before
+                        # they cross and most of the box can never be detected
+                        # (the log and the viewer's coverage layer say how much).
+  max_range_m: null     # a hard cap on every ray, in metres (null = none)
+
+# ---------------------------------------------------------------- real time
+realtime:
+  sync_tolerance_s: 0.10   # frames taken within this of each other count as
+                           # simultaneous. An object moving v m/s shifts
+                           # v x this between cameras: keep that under half a
+                           # voxel (10 m voxels, 0.1 s -> fine up to 50 m/s).
+  max_frame_age_s: 0.5     # a frame older than this when its turn comes is
+                           # dropped unprocessed
+  max_wait_s: null         # how long a ready set of frames may wait for the
+                           # cameras still missing from it. null = same as
+                           # sync_tolerance_s. 0 = never wait.
+  min_cameras: null        # fewest cameras worth a tick. null = hit_threshold
+  buffer_frames: 8         # compressed frames kept per camera while waiting
+
+# ---------------------------------------------------------------------- hub
+hub:
+  url: ${HUB_URL:-ws://localhost:8765}
+  cameras: "*"          # "*" or a list of camera uids / labels
+  scenes: "*"           # "*" or a list of scene ids / names
+  max_fps: null         # ask the hub to send at most this many frames/s per
+                        # camera (saves network and CPU on a small machine)
+  reconnect_min_s: 1
+  reconnect_max_s: 30
+  ping_every_s: 10      # clock-offset measurement against the hub
+
+# ------------------------------------------------------------------ outputs
+# Where results go. Each entry is one output; see detector/outputs/.
+outputs:
+  - type: dashboard     # Socket.IO, exactly like the dashboard's send_voxels.py
+    url: ${DASHBOARD_URL:-http://localhost:5000}
+    cell_m: 10.0        # the DASHBOARD's cube size (CELL_M in its voxel_grid.py).
+                        # Voxels are re-mapped onto that lattice, so voxel_size
+                        # above can be anything.
+    scene: null         # the dashboard shows one scene: its id or name here,
+                        # or null for the first scene seen
+    value: hits         # cube colour 0..1: hits = share of cameras agreeing,
+                        # heat = the fading accumulation
+    channels: [voxels, info]   # voxels -> voxel_update (what the dashboard
+                        # draws today). info -> detector_info (voxel size and
+                        # tolerance; ignored until the dashboard handles it).
+                        # Also available: detections -> detection_update.
+    max_hz: 10          # at most this many updates per second
+    max_voxels: 4000    # cubes per update, strongest first
+    clear_on_exit: true # emit clear_voxels on a clean shutdown
+
+  # - type: jsonl       # flight recorder: one JSON line per tick, no network
+  #   path: detections.jsonl
+  #   only_detections: true
+
+# ----------------------------------------------------------------- the rest
+grid:
+  center: null          # null = the scene's own box from the hub. Set both to
+  size: null            # watch a smaller box, e.g. center [0, 0, 400], size [800, 800, 800]
+
+heat:
+  half_life_s: 3.0      # the heat map fades by half this often. 0 = off
+  max_voxels: 2000
+
+debug:
+  enabled: true        # true = write snapshots for viewer/debug_viewer.py.
+                        # Off, it costs nothing at all.
+  dump_dir: debug
+  max_hz: 2             # at most this many snapshots per second
+  history: 0            # also keep this many numbered snapshots (0 = latest only)
+
+log:
+  level: INFO           # DEBUG | INFO | WARNING
+  stats_every_s: 10     # one status line per scene and camera this often; 0 = never

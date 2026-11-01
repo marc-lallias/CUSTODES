@@ -1,0 +1,134 @@
+{
+  "cameras": {
+    "cam_1994a653": {
+      "alt": 0,
+      "azimuth_deg": 222,
+      "camera_id": "NE",
+      "elevation_deg": 35,
+      "enabled": true,
+      "fov_degrees": 70,
+      "fps": null,
+      "gps": [
+        47.91151,
+        2.197609,
+        0
+      ],
+      "height": 720,
+      "kind": "remote",
+      "lat": 47.91151,
+      "lon": 2.197609,
+      "name": "",
+      "pose_source": "manual",
+      "pose_updated_at": 1790361977.9425366,
+      "quality": null,
+      "range_m": 4610,
+      "scene_id": "scene_07b21780",
+      "uid": "cam_1994a653",
+      "url": "ws://127.0.0.1:6002",
+      "video": null,
+      "width": 1280
+    },
+    "cam_5336e54f": {
+      "alt": 0,
+      "azimuth_deg": 129,
+      "camera_id": "NW",
+      "elevation_deg": 0,
+      "enabled": true,
+      "fov_degrees": 60,
+      "fps": null,
+      "gps": [
+        47.914041,
+        2.128258,
+        0
+      ],
+      "height": 720,
+      "kind": "remote",
+      "lat": 47.914041,
+      "lon": 2.128258,
+      "name": "",
+      "pose_source": "manual",
+      "pose_updated_at": 1790362035.4900224,
+      "quality": null,
+      "range_m": 3934,
+      "scene_id": "scene_07b21780",
+      "uid": "cam_5336e54f",
+      "url": "ws://127.0.0.1:6003",
+      "video": null,
+      "width": 1280
+    },
+    "cam_7dacfd9d": {
+      "alt": 0,
+      "azimuth_deg": 328,
+      "camera_id": "SE",
+      "elevation_deg": 40,
+      "enabled": true,
+      "fov_degrees": 80,
+      "fps": null,
+      "gps": [
+        47.863622,
+        2.200356,
+        0
+      ],
+      "height": 720,
+      "kind": "remote",
+      "lat": 47.863622,
+      "lon": 2.200356,
+      "name": "",
+      "pose_source": "manual",
+      "pose_updated_at": 1790361957.1193721,
+      "quality": null,
+      "range_m": 3755,
+      "scene_id": "scene_07b21780",
+      "uid": "cam_7dacfd9d",
+      "url": "ws://127.0.0.1:6001",
+      "video": null,
+      "width": 1280
+    },
+    "cam_8445822e": {
+      "alt": 0,
+      "azimuth_deg": 42,
+      "camera_id": "SW",
+      "elevation_deg": 30,
+      "enabled": true,
+      "fov_degrees": 60,
+      "fps": null,
+      "gps": [
+        47.866156,
+        2.133751,
+        0
+      ],
+      "height": 720,
+      "kind": "remote",
+      "lat": 47.866156,
+      "lon": 2.133751,
+      "name": "",
+      "pose_source": "manual",
+      "pose_updated_at": 1790361929.9156733,
+      "quality": null,
+      "range_m": 4083,
+      "scene_id": "scene_07b21780",
+      "uid": "cam_8445822e",
+      "url": "ws://127.0.0.1:6000",
+      "video": null,
+      "width": 1280
+    }
+  },
+  "center": [
+    0,
+    0,
+    3139
+  ],
+  "colour": "#ffb02e",
+  "coords": {
+    "mode": "gps",
+    "origin": [
+      47.888845455998485,
+      2.16482162475586,
+      0
+    ]
+  },
+  "created_at": 1790360996.4809334,
+  "name": "simu-11",
+  "scene_id": "scene_07b21780",
+  "size": 6278.916206648706
+}

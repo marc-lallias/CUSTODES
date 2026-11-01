@@ -1,0 +1,37 @@
+$ python -m pytest tests -v --ignore=tests/test_integration.py
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /home/claude/detection-service
+configfile: pytest.ini
+plugins: asyncio-1.4.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 117 items
+
+tests/test_camera.py .................                                   [ 14%]
+tests/test_config.py .............                                       [ 25%]
+tests/test_container_hint.py ...                                         [ 28%]
+tests/test_coverage.py ..........                                        [ 36%]
+tests/test_debug_sink.py ..                                              [ 38%]
+tests/test_detect.py ............                                        [ 48%]
+tests/test_evidence.py ............                                      [ 58%]
+tests/test_outputs.py .........                                          [ 66%]
+tests/test_raycast.py ..........                                         [ 75%]
+tests/test_sync.py ............                                          [ 85%]
+tests/test_tolerance.py .....                                            [ 89%]
+tests/test_viewer.py ......                                              [ 94%]
+tests/test_viewer_status.py ......                                       [100%]
+
+======================= 117 passed in 125.15s (0:02:05) ========================
+
+$ python -m pytest tests/test_integration.py -v
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.1.1, pluggy-1.6.0
+rootdir: /home/claude/detection-service
+configfile: pytest.ini
+plugins: asyncio-1.4.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 6 items
+
+tests/test_integration.py ......                                         [100%]
+
+============================== 6 passed in 42.73s ==============================
