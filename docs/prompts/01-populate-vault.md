@@ -3,10 +3,14 @@ type: prompt
 status: current
 confidence: verified
 ---
-# Prompt 02 — Populate Obsidian vault
+# Prompt 01 — Inspect repository and populate Obsidian vault
 
 ```text
 Read AGENTS.md and docs/00-home.md.
+
+This task is NOT read-only: you MUST create or update Markdown files
+inside docs/ so they appear in Obsidian. Do not simply print a report.
+Only the APPLICATION and INFRASTRUCTURE must remain unchanged.
 
 Your task is to populate the Obsidian vault at docs/ from EXISTING code
 and configuration, not to redesign the application.
@@ -29,7 +33,7 @@ Use YAML metadata, source-file evidence, and relative Markdown links with
 .md extensions. Never invent URLs, names, ports or schemas. Mark uncertain
 claims as unknown/inferred. Preserve useful existing documentation.
 
-Only edit Markdown documentation under docs/. Do not edit application
+Explicit permission: create and edit docs/**/*.md only. Do not edit application
 source, Compose, Dockerfiles, credentials, test code, Git history, volumes,
 or live services. Do not run destructive commands.
 

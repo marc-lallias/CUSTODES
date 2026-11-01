@@ -3,7 +3,7 @@ type: prompt
 status: current
 confidence: verified
 ---
-# Prompt 01 — Read-only repository audit
+# Optional prompt 00 — Read-only repository audit
 
 ```text
 Read AGENTS.md and docs/00-home.md.
