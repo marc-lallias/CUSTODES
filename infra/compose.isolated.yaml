@@ -1,0 +1,81 @@
+# A throw-away copy of the stack that can run NEXT TO a real one on the same machine:
+#
+#   docker compose -f compose.yaml -f infra/compose.isolated.yaml -p custodes-isolated \
+#       --profile sim --profile demo up -d --build
+#
+# What it changes, and why:
+#   * no fixed container_name   -> no clash with camera-hub, custo-web, skysim, ... already running
+#   * no published host ports   -> no clash with ports 5000/8080/8765/6000-6003/8090 in use;
+#                                  reach services with `docker compose ... exec <svc> ...`
+#   * images tagged custodes-isolated/*  -> building does not retag the images a running
+#                                  deployment uses (camera-hub, custo-web, detector, skysim, ...)
+#   * the hub state, detector debug, skysim output and consumer captures are tmpfs
+#                               -> nothing is written to the persistent hub-state volume or
+#                                  to the bind-mounted folders a running deployment uses
+#   * skysim config and scenes are mounted read only
+#
+# Stop it with:  docker compose -f compose.yaml -f infra/compose.isolated.yaml -p custodes-isolated down
+# (tmpfs only: nothing persistent to keep or lose).
+
+services:
+  hub:
+    image: custodes-isolated/camera-hub:latest
+    container_name: !reset null
+    ports: !reset []
+    volumes: !override
+      - ./infra/cameras:/data/cameras:ro
+      - type: tmpfs
+        target: /data/state
+
+  pi-mock-1:
+    image: custodes-isolated/camera-node:latest
+    container_name: !reset null
+    ports: !reset []
+
+  pi-mock-2:
+    image: custodes-isolated/camera-node:latest
+    container_name: !reset null
+    ports: !reset []
+
+  dashboard:
+    image: custodes-isolated/custo-web:latest
+    container_name: !reset null
+    ports: !reset []
+
+  detector:
+    image: custodes-isolated/detector:latest
+    volumes: !override
+      - ./services/detector/config.yaml:/app/config.yaml:ro
+      - type: tmpfs
+        target: /app/debug
+
+  consumer:
+    image: custodes-isolated/hub-consumer:latest
+    container_name: !reset null
+    volumes: !override
+      - type: tmpfs
+        target: /captured
+
+  skysim:
+    image: custodes-isolated/skysim:latest
+    container_name: !reset null
+    ports: !reset []
+    volumes: !override
+      - ./services/skysim/config:/app/config:ro
+      - ./services/skysim/scenes:/app/scenes:ro
+      - type: tmpfs
+        target: /app/output
+
+  mock-hub:
+    image: custodes-isolated/detector-demo:latest
+
+  mock-dashboard:
+    image: custodes-isolated/detector-demo:latest
+    ports: !reset []
+
+  detector-demo:
+    image: custodes-isolated/detector:latest
+
+volumes:
+  hub-state:
+    name: custodes-isolated_hub-state   # never the real camera-hub_hub-state

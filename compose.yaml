@@ -1,0 +1,244 @@
+# CUSTODES — the whole application in one Compose project.
+#
+#   docker compose up --build                  hub + two mock camera nodes + dashboard + detector
+#   docker compose --profile sim up --build    ... plus skysim, the simulated sky cameras
+#   docker compose --profile demo up           ... plus the example consumer (writes frames to disk)
+#   docker compose up --build detector         one service and what it depends on (here: hub)
+#   docker compose up --no-deps detector       one service on its own (its peers run elsewhere)
+#
+# Containers reach each other by SERVICE NAME on this project's network (ws://hub:8765,
+# http://dashboard:5000, ws://pi-mock-1:8000, ws://skysim:6000 ...), never by localhost:
+# inside a container, localhost is the container itself. A peer running on the Docker host
+# (outside Compose) is host.docker.internal; the services that may need it declare it below.
+#
+# Values written as ${NAME:-default} can be overridden in a .env file next to this one
+# (see .env.example) or in the shell. More: docs/operations/docker-compose-architecture.md
+
+name: custodes
+
+services:
+  # ---------------------------------------------------------------------------
+  # Camera hub: scenes, cameras, timestamped frames. Console + REST on 8080,
+  # websocket API for the other services on 8765.
+  # ---------------------------------------------------------------------------
+  hub:
+    build: ./services/camera-hub
+    image: camera-hub:latest
+    container_name: camera-hub
+    ports:
+      - "8080:8080"   # console + REST
+      - "8765:8765"   # websocket API
+    volumes:
+      - ./infra/cameras:/data/cameras:ro   # descriptors + source_mp4, read only
+      - hub-state:/data/state              # scenes.json, tile cache, rasters (PERSISTENT)
+      # Mount the project's geometry library so the renderer uses its own Scene/Camera
+      # classes (see services/camera-hub/README.md, "Using your own project code"):
+      # - ./research/detection_service/src:/app/src:ro
+    environment:
+      CAMERAS_DIR: /data/cameras
+      VIDEO_DIR: /data/cameras/source_mp4
+      STATE_DIR: /data/state
+      HTTP_PORT: 8080
+      WS_PORT: 8765
+      # Address the browser should use for the websocket. Empty = same host name as the
+      # console page, port 8765. Set it when the hub sits behind a proxy or another name.
+      WS_PUBLIC_URL: ${WS_PUBLIC_URL:-}
+      JPEG_QUALITY: 80
+      MAX_WIDTH: 1280
+      # Waitress worker threads; every open MJPEG feed holds one (see /api/stats).
+      HTTP_THREADS: 64
+      # MAX_FPS: 10            # cap mp4 playback if CPU is tight
+      # MAP_OFFLINE: 1         # never fetch OSM tiles (air gapped install)
+      # OpenStreetMap's tile policy wants an application name and a real contact.
+      # https://operations.osmfoundation.org/policies/tiles/
+      OSM_USER_AGENT: ${OSM_USER_AGENT:-custodes-camera-hub/1.0 (marc.lallias@icloud.com)}
+      #   osm | carto-light | carto-dark | opentopo | esri-imagery
+      MAP_TILE_PROVIDER: ${MAP_TILE_PROVIDER:-osm}
+      # OSM_TILE_URL: "https://tiles.example.com/{z}/{x}/{y}.png"
+      # MAP_ATTRIBUTION: "© your provider"
+      LOG_LEVEL: INFO
+    # Health check: the image's own HEALTHCHECK (curl /api/health), see its Dockerfile.
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Two stand-ins for Raspberry Pi camera nodes, streaming an mp4 instead of a
+  # sensor. On a real Pi the same image runs with CAPTURE=picamera2 or usb.
+  # The hub reaches them as ws://pi-mock-1:8000 and ws://pi-mock-2:8000.
+  # ---------------------------------------------------------------------------
+  pi-mock-1:
+    build: ./services/camera-node
+    image: camera-node:latest
+    container_name: pi-mock-1
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./infra/cameras/source_mp4/camera_2.mp4:/data/mock.mp4:ro
+      # Edit this file while running and the hub picks up the new aim.
+      - ./services/camera-node/pose_mock_1.json:/data/camera.json:ro
+    environment:
+      CAMERA_ID: pi_mock_1
+      CAPTURE: file
+      FPS: 10
+      QUALITY: 80
+      MAX_WIDTH: 960
+    restart: unless-stopped
+
+  pi-mock-2:
+    build: ./services/camera-node
+    image: camera-node:latest
+    container_name: pi-mock-2
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./infra/cameras/source_mp4/camera_3.mp4:/data/mock.mp4:ro
+      - ./services/camera-node/pose_mock_2.json:/data/camera.json:ro
+    environment:
+      CAMERA_ID: pi_mock_2
+      CAPTURE: file
+      FPS: 8
+      QUALITY: 75
+      MAX_WIDTH: 960
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Dashboard (deck.gl map). Imports scenes and poses from the hub, proxies its
+  # MJPEG streams, and receives the detector's voxels over Socket.IO.
+  # ---------------------------------------------------------------------------
+  dashboard:
+    build: ./services/dashboard
+    image: custo-web:latest
+    container_name: custo-web
+    ports:
+      - "5000:5000"
+    environment:
+      DASHBOARD_HOST: 0.0.0.0
+      DASHBOARD_PORT: 5000
+      SECRET_KEY: ${DASHBOARD_SECRET_KEY:-change-me}
+      # Folder (inside the container) where camera clips live; matches the mount below.
+      VIDEO_FOLDER: /app/videos
+      # The hub as seen from THIS container: its service name on this network.
+      # Hub running on the Docker host instead: ws://host.docker.internal:8765 / :8080.
+      HUB_WS_URL: ${HUB_WS_URL:-ws://hub:8765}
+      HUB_HTTP_URL: ${HUB_HTTP_URL:-http://hub:8080}
+      # HUB_ENABLED: 0      # run the dashboard without the hub
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # only used when the hub runs on the host
+    volumes:
+      - ./services/dashboard/videos:/app/videos:ro   # optional per-camera clips, read only
+    depends_on:
+      hub:
+        condition: service_started   # the dashboard reconnects by itself (HUB_RECONNECT_S)
+    command: ["python", "app.py"]
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Detector: frames from the hub in, voxels to the dashboard out. Listens on
+  # nothing. config.yaml is read ONCE at start: after editing it,
+  #   docker compose up -d --force-recreate detector
+  # ---------------------------------------------------------------------------
+  detector:
+    build:
+      context: ./services/detector
+      target: runtime
+      args:
+        TORCH: ${TORCH:-none}             # none | cpu | cuda
+    image: detector:latest
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # only used when hub/dashboard run on the host
+    environment:
+      # Win over the ${HUB_URL:-...} / ${DASHBOARD_URL:-...} defaults inside config.yaml.
+      HUB_URL: ${HUB_URL:-ws://hub:8765}
+      DASHBOARD_URL: ${DASHBOARD_URL:-http://dashboard:5000}
+    volumes:
+      - ./services/detector/config.yaml:/app/config.yaml:ro
+      - ./services/detector/debug:/app/debug   # snapshots for viewer/debug_viewer.py when
+                                               # debug.enabled is true (container uid 10001)
+    depends_on:
+      hub:
+        condition: service_started   # the detector reconnects by itself (hub.reconnect_*)
+    # GPU (with TORCH=cuda and `backend: torch` in config.yaml):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+  # ---- profile "demo": the example downstream consumer ------------------------
+  consumer:
+    profiles: ["demo"]
+    build: ./services/hub-consumer
+    image: hub-consumer:latest
+    container_name: camera-consumer
+    depends_on:
+      - hub
+    volumes:
+      - ./services/hub-consumer/captured:/captured
+    environment:
+      HUB_URL: ws://hub:8765
+    command: ["python", "consumer.py", "--all", "--save-dir", "/captured", "--print-every", "50"]
+    restart: unless-stopped
+
+  # ---- profile "sim": skysim, simulated sky cameras + ground-truth viewer -------
+  # Serves one camera websocket per scene camera, on the port of that camera's url
+  # (6000-6003 for scenes/scene-1.json). A hub in THIS project reaches it as
+  # ws://skysim:600x; a hub on the host as ws://127.0.0.1:600x. Viewer: :8090.
+  skysim:
+    profiles: ["sim"]
+    build: ./services/skysim
+    image: skysim:latest
+    container_name: skysim
+    ports:
+      - "6000-6003:6000-6003"   # camera websockets
+      - "8090:8090"             # web viewer
+    volumes:
+      - ./services/skysim/config:/app/config    # sim_config.yaml: image/objects apply live
+      - ./services/skysim/scenes:/app/scenes
+      - ./services/skysim/output:/app/output    # truth log, probe output
+    environment:
+      LOG_LEVEL: INFO
+      # LP_NUM_THREADS: "8"     # CPU threads Mesa uses to render (default: all cores)
+    # Health check: the image's own HEALTHCHECK (GET /api/state on 8090).
+    restart: unless-stopped
+
+  # ---- profile "detector-demo": the detector against stand-ins -----------------
+  # A simulated hub and a stand-in dashboard from services/detector/tools, so the
+  # detector can be tried without cameras:
+  #   docker compose --profile detector-demo up --build detector-demo
+  # then open http://localhost:5001 (the stand-in dashboard).
+  mock-hub:
+    profiles: ["detector-demo"]
+    build: {context: ./services/detector, target: demo}
+    image: detector-demo:latest
+    entrypoint: ["python", "tools/mock_hub/run.py"]
+    command: ["--host", "0.0.0.0"]
+
+  mock-dashboard:
+    profiles: ["detector-demo"]
+    build: {context: ./services/detector, target: demo}
+    image: detector-demo:latest
+    entrypoint: ["python", "tools/mock_dashboard.py"]
+    command: ["--host", "0.0.0.0", "--demo-scene"]
+    ports:
+      - "${MOCK_DASHBOARD_PORT:-5001}:5000"   # 5001: the real dashboard owns 5000
+
+  detector-demo:
+    profiles: ["detector-demo"]
+    image: detector:latest
+    build:
+      context: ./services/detector
+      target: runtime
+    environment:
+      HUB_URL: ws://mock-hub:8765
+      DASHBOARD_URL: http://mock-dashboard:5000
+    volumes:
+      - ./services/detector/config.yaml:/app/config.yaml:ro
+    depends_on:
+      - mock-hub
+      - mock-dashboard
+
+volumes:
+  # The hub's persistent state. The explicit name keeps the volume that the old
+  # camera_service/service compose project ("camera-hub") created and filled, so
+  # moving to this root project does not start the hub on an empty replacement.
+  hub-state:
+    name: ${HUB_STATE_VOLUME:-camera-hub_hub-state}

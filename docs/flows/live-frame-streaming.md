@@ -39,17 +39,17 @@ sequenceDiagram
 
 ## Failure and recovery
 
-- Node drop: hub reconnects with 1 s → 30 s backoff and re-measures the clock offset (`remote_source.py`; tested by `camera_service/test/test_reconnect.py`).
+- Node drop: hub reconnects with 1 s → 30 s backoff and re-measures the clock offset (`services/camera-hub/sources/remote_source.py`; tested by `tests/integration/test_reconnect.py`, 12/12 passed on 2026-11-01).
 - Absurd device clock: `ts_source = receive`.
-- Slow readers: the node keeps a 2-frame per-client queue dropping the oldest (`pi_camera_node.py:254, 323-332`; skysim documents the same); the hub keeps a 4-frame queue per subscriber, also dropping the oldest (`hub/sources/base.py:90,163`).
-- Consumer drop: the client reconnects on its own; subscriptions are per connection and must be re-sent.
+- Slow readers: the node keeps a 2-frame per-client queue dropping the oldest (`services/camera-node/pi_camera_node.py:254, 323-332`; `services/skysim/README.md` documents the same); the hub keeps a 4-frame queue per subscriber, also dropping the oldest (`services/camera-hub/sources/base.py:90,163`).
+- Consumer drop: subscriptions are per connection and must be re-sent after a reconnect. The dashboard and the detector reconnect on their own (see [Hub WebSocket API](../contracts/hub-websocket-api.md)). The example consumer has no reconnect loop: `run()` in `services/hub-consumer/consumer.py` opens one connection and ends when it closes; under Compose its `restart: unless-stopped` policy would start the container again (inferred, not exercised).
 
 ## Verification
 
-- Source: `pi/pi_camera_node.py`, `hub/sources/remote_source.py`, `hub/sources/file_source.py`, `hub/hub_ws.py` (`Subscription`, `_subscribe`), `hub/protocol.py`.
-- Manual check: `python consumer/consumer.py --url ws://localhost:8765 --all` (camera README); `simulator/skysim/tools/hub_probe.py` against a node.
-- Tests: `camera_service/test/test_edge.py`, `test_reconnect.py` (hard-coded paths).
+- Source: `services/camera-node/pi_camera_node.py`, `services/camera-hub/sources/remote_source.py`, `services/camera-hub/sources/file_source.py`, `services/camera-hub/hub_ws.py` (`Subscription`, `_subscribe`), `services/camera-hub/protocol.py`.
+- Manual check, from the repository root against a hub on the host's port 8765: `python services/hub-consumer/consumer.py --url ws://localhost:8765 --all` (`services/camera-hub/README.md`); `services/skysim/tools/hub_probe.py` against a node. Inside Compose the consumer (profile `demo`) uses `ws://hub:8765`.
+- Tests: `services/camera-hub/tests/test_edge.py` (13/19 on 2026-11-01; the failures expect cameras `camera_1`/`camera_3` that `infra/cameras/cameras.json` does not define), `tests/integration/test_reconnect.py`, `tests/integration/integration_test.sh` (node + hub + consumer from the new paths). Paths are no longer hard-coded to `/home/claude`. In the Compose stack, `tests/smoke/compose-smoke.sh` checks node `hello` from the hub container, frames from `pi-mock-1` and `skysim` arriving in the hub, and frames reaching the consumer.
 
 ## Impact of a change
 
-A new header field touches `hub/protocol.py`, the detector's `detector/detection-service/detector/protocol.py`, `tools/mock_hub/protocol.py`, `pi_camera_node.py`, `skysim/node_server.py`, and any consumer parsing headers.
+A new header field touches `services/camera-hub/protocol.py`, the detector's `services/detector/detector/protocol.py`, `services/detector/tools/mock_hub/protocol.py`, `services/camera-node/pi_camera_node.py`, `services/skysim/skysim/node_server.py`, and any consumer parsing headers (see [code copies](../architecture/code-copies.md)).

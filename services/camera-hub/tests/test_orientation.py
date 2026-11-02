@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-sys.path.insert(0, "/home/claude/camera-service/hub")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # services/camera-hub
 
 from geo import CameraConfig  # noqa: E402
 from mapview import MapRenderer  # noqa: E402

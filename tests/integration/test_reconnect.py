@@ -7,12 +7,13 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, "/home/claude/camera-service/hub")
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repository root
+sys.path.insert(0, os.path.join(_ROOT, "services", "camera-hub"))
 
 from sources.remote_source import RemoteFrameSource  # noqa: E402
 
-NODE = "/home/claude/camera-service/pi/pi_camera_node.py"
-VIDEO = "/home/claude/camera-service/cameras/source_mp4/camera_2.mp4"
+NODE = os.path.join(_ROOT, "services", "camera-node", "pi_camera_node.py")
+VIDEO = os.path.join(_ROOT, "infra", "cameras", "source_mp4", "camera_2.mp4")
 PORT = 8123
 results = []
 

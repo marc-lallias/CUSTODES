@@ -8,12 +8,13 @@ contract_id: dashboard-http-api
 
 ## Participants and intent
 
-- Producer: [Dashboard](../services/dashboard.md), `dashboard_service/service/app.py:create_app`.
+- Producer: [Dashboard](../services/dashboard.md), `services/dashboard/app.py:create_app`.
 - Consumers: browser (`templates/index.html`, `static/js/dashboard.js`), operators via curl.
 
 ## Transport
 
 - HTTP on `DASHBOARD_PORT` (default 5000). No authentication.
+- In the root `compose.yaml` (service `dashboard`): host port 5000; `HUB_HTTP_URL` defaults to `http://hub:8080` (code default `http://localhost:8080`, `services/dashboard/config.py:73`); `VIDEO_FOLDER=/app/videos`, bind-mounted read-only from `services/dashboard/videos` (code default `video_source`, relative to the working directory, `config.py:85`).
 
 ## Routes (verified in `app.py`)
 
@@ -35,8 +36,8 @@ Proxy behaviour (`app.py:_proxy_hub`, ~lines 171–198):
 
 ## Verification
 
-- `dashboard_service/service/app.py:133-330`.
-- Tests: none automated.
+- `services/dashboard/app.py:133-330`.
+- Tests: none automated in `services/dashboard/`. `tests/smoke/compose-smoke.sh` checks `GET /`, `GET /api/hub` (`connected`) and `GET /api/cameras/<uid>/snapshot.jpg` through the proxy (200 `image/jpeg`) inside the Compose stack (27/27 passed on 2026-11-01, isolated copy).
 
 ## Related flows
 

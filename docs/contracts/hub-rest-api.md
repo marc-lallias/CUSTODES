@@ -8,13 +8,13 @@ contract_id: hub-rest-api
 
 ## Participants and intent
 
-- Producer: [Camera hub](../services/camera-hub.md), `camera_service/service/hub/web.py` (`create_app`), served by waitress (`HTTP_THREADS`, default 64).
-- Consumers: hub console (`hub/templates/dashboard.html`, `hub/static/app.js`); [Dashboard](../services/dashboard.md) MJPEG/snapshot proxy (`dashboard_service/service/app.py:_proxy_hub`, base `HUB_HTTP_URL`); Docker health check; operators via curl.
+- Producer: [Camera hub](../services/camera-hub.md), `services/camera-hub/web.py` (`create_app`), served by waitress (`HTTP_THREADS`, default 64).
+- Consumers: hub console (`services/camera-hub/templates/dashboard.html`, `services/camera-hub/static/app.js`); [Dashboard](../services/dashboard.md) MJPEG/snapshot proxy (`services/dashboard/app.py:_proxy_hub`, base `HUB_HTTP_URL`; code default `http://localhost:8080`, `http://hub:8080` in `compose.yaml`); Docker health check (`services/camera-hub/Dockerfile:58-59`, `curl -fsS http://localhost:8080/api/health`); operators via curl.
 - Purpose: manage scenes and cameras, inspect state, and view frames over HTTP.
 
 ## Transport
 
-- HTTP on `HTTP_PORT` (default 8080), bind `HTTP_HOST`. Served by waitress in a thread (`threads=HTTP_THREADS`, `channel_timeout=600`); falls back to the Flask dev server if waitress is missing (`app.py:145-161`). JSON bodies. No authentication in code.
+- HTTP on `HTTP_PORT` (default 8080), bind `HTTP_HOST`. Served by waitress in a thread (`threads=HTTP_THREADS`, `channel_timeout=600`); falls back to the Flask dev server if waitress is missing (`app.py:145-161`). JSON bodies. No authentication in code. The root `compose.yaml` (service `hub`) publishes it on host port 8080.
 
 ## Routes (verified in `web.py`)
 
@@ -38,8 +38,8 @@ contract_id: hub-rest-api
 | POST | `/api/cameras/pause-all`, `/api/cameras/resume-all` | |
 | POST | `/api/cameras/sync-restart` | body `{"scene_id"?}` → `{"restarted","start_at","in_s"}` or `{"skipped":"no mp4 cameras"}` |
 | GET | `/api/cameras/<camera_id>/frame.json` | latest header, no pixels |
-| GET | `/api/cameras/<camera_id>/snapshot.jpg` | latest JPEG (`X-Frame-*` headers per README) |
-| GET | `/api/cameras/<camera_id>/stream.mjpg` | MJPEG; `?fps=` per README |
+| GET | `/api/cameras/<camera_id>/snapshot.jpg` | latest JPEG (`X-Frame-*` headers per `services/camera-hub/README.md`) |
+| GET | `/api/cameras/<camera_id>/stream.mjpg` | MJPEG; `?fps=` per `services/camera-hub/README.md` |
 | GET | `/api/map/render.png` | rendered map |
 | GET | `/api/map/scene.html` | interactive 3-D export (subprocess) |
 | GET | `/api/map/geojson` | |
@@ -50,13 +50,13 @@ Mutating routes emit a `registry_event` on the [Hub WebSocket API](hub-websocket
 ## Errors
 
 - Error JSON shapes per route were not catalogued — Unknown / needs verification.
-- MJPEG streams each hold one waitress thread (compose comment on `HTTP_THREADS`).
+- MJPEG streams each hold one waitress thread (comment on `HTTP_THREADS` in `compose.yaml`, service `hub`).
 
 ## Verification
 
-- Producer: `camera_service/service/hub/web.py:82-515`.
-- Consumer: `dashboard_service/service/app.py:171-206` (`_proxy_hub`, `camera_stream`, `camera_snapshot`).
-- Tests: `camera_service/test/test_dashboard.sh`, `integration_test.sh` — the latter calls `POST /api/cameras`, **which is not a route** (stale script).
+- Producer: `services/camera-hub/web.py:82-515`.
+- Consumer: `services/dashboard/app.py:171-206` (`_proxy_hub`, `camera_stream`, `camera_snapshot`).
+- Tests: `services/camera-hub/tests/test_dashboard.sh` (starts its own hub with `infra/cameras`; on 2026-11-01 the page, static assets, `/api/health`, `/api/cameras`, `/api/consumers`, `/api/map/geojson`, `/api/stats` and the map renders returned 200; its `camera_1` MJPEG/restart checks fail because `infra/cameras/cameras.json` defines no `camera_1`); `tests/integration/integration_test.sh` — it calls `POST /api/cameras`, **which is not a route** (HTTP 405, stale script); `tests/smoke/compose-smoke.sh` (`/api/health`, `/api/scenes`, `POST /api/scenes/<scene_id>/cameras`, `frame.json`, and `snapshot.jpg` through the dashboard proxy).
 
 ## Related flows
 

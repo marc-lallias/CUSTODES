@@ -8,3 +8,12 @@ camera_json
 *doc_source*
 *video_source*
 *state*
+# ---- added by the 2026-11 reorganization ----
+# local settings for compose (copy .env.example to .env); never commit secrets
+.env
+# notebooks moved to research/notebook/ (the old notebook/*.png rule stays for leftovers)
+research/notebook/*.png
+# runtime output of the compose bind mounts
+services/hub-consumer/captured/
+services/skysim/output/
+services/dashboard/videos/

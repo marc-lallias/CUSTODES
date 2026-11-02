@@ -1,7 +1,7 @@
 """Runtime configuration, read from environment variables.
 
 Everything here has a sensible default so the app runs with zero setup,
-but each value can be overridden (see docker-compose.yml).
+but each value can be overridden (see the root compose.yaml, service "dashboard").
 """
 
 import os
@@ -80,6 +80,6 @@ class Config:
 
     # --- Video previews -----------------------------------------------
     # Folder (relative to the app, or absolute) holding per-camera clips.
-    # Mounted as a volume in docker-compose.yml. Files are matched to cameras
+    # Mounted as a volume by the root compose.yaml (service "dashboard"). Files are matched to cameras
     # by name — see video_library.py.
     VIDEO_FOLDER = os.environ.get("VIDEO_FOLDER", "video_source")

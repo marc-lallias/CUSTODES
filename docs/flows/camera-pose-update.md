@@ -8,7 +8,7 @@ flow_id: camera-pose-update
 
 ## Trigger and goal
 
-A node's pose file changes (in compose: edit `camera_service/service/pi/pose_mock_1.json` while running). Goal: the hub and every downstream map follow the new position or aim without a restart.
+A node's pose file changes (in the root `compose.yaml`: edit `services/camera-node/pose_mock_1.json`, bind-mounted read-only into `pi-mock-1` as `/data/camera.json`, while running). Goal: the hub and every downstream map follow the new position or aim without a restart.
 
 ## Sequence
 
@@ -20,14 +20,14 @@ A node's pose file changes (in compose: edit `camera_service/service/pi/pose_moc
 
 ## Failure and recovery
 
-- An unchanged reading is not written back, so manually placed cameras are not overwritten on every poll (README; `apply_node_pose` returns `changed`).
+- An unchanged reading is not written back, so manually placed cameras are not overwritten on every poll (`services/camera-hub/README.md`; `apply_node_pose` returns `changed`).
 - A `StoreError` on apply is swallowed (`registry.py`).
 
 ## Verification
 
-- Source: `pi/pi_camera_node.py` (`get_config` handler), `hub/sources/remote_source.py:139-143`, `hub/registry.py` (~lines 250–293), `hub/store.py:apply_node_pose`.
+- Source: `services/camera-node/pi_camera_node.py` (`get_config` handler), `services/camera-hub/sources/remote_source.py:139-143`, `services/camera-hub/registry.py` (~lines 250–293), `services/camera-hub/store.py:apply_node_pose`.
 - Manual check: edit a mounted pose file and watch `registry_event` `camera_pose` on the hub WebSocket.
 
 ## Impact of a change
 
-Node config field names (`gps_camera_position`, `azimuth`, `elevation`, `fov_degrees`, `distance`) are shared by `pi_camera_node.py`, `skysim/node_server.py`, `registry.py` and the descriptor files in `camera_service/service/cameras/`.
+Node config field names (`gps_camera_position`, `azimuth`, `elevation`, `fov_degrees`, `distance`) are shared by `services/camera-node/pi_camera_node.py`, `services/skysim/skysim/node_server.py`, `services/camera-hub/registry.py` and the descriptor files in `infra/cameras/`.

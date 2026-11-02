@@ -11,3 +11,8 @@ env/
 .gitignore
 *.log
 .DS_Store
+
+# local data and secrets stay out of the image
+video_source/
+videos/
+.env

@@ -5,8 +5,11 @@ import struct
 import sys
 import time
 
-sys.path.insert(0, "/home/claude/camera-service/hub")
-sys.path.insert(0, "/home/claude/camera-service/pi")
+from pathlib import Path as _Path
+_HUB = _Path(__file__).resolve().parents[1]    # services/camera-hub
+_ROOT = _Path(__file__).resolve().parents[3]   # repository root
+sys.path.insert(0, str(_HUB))
+sys.path.insert(0, str(_ROOT / "services" / "camera-node"))
 
 import websockets
 
@@ -207,11 +210,11 @@ async def main():
 def start_hub():
     import os, subprocess
     env = dict(os.environ,
-               CAMERAS_DIR="/home/claude/camera-service/cameras",
-               VIDEO_DIR="/home/claude/camera-service/cameras/source_mp4",
+               CAMERAS_DIR=str(_ROOT / "infra" / "cameras"),
+               VIDEO_DIR=str(_ROOT / "infra" / "cameras" / "source_mp4"),
                STATE_DIR="/tmp/state", MAP_OFFLINE="1")
     log = open("/tmp/hub.log", "w")
-    proc = subprocess.Popen([sys.executable, "app.py"], cwd="/home/claude/camera-service/hub",
+    proc = subprocess.Popen([sys.executable, "app.py"], cwd=str(_HUB),
                             stdout=log, stderr=subprocess.STDOUT, env=env)
     for _ in range(60):
         time.sleep(0.5)

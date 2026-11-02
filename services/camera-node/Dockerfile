@@ -1,7 +1,7 @@
 # Camera node image. Builds for arm64 (Raspberry Pi 4/5, 64 bit OS) and amd64
 # (handy for testing the node on a laptop with the file or usb backend).
 #
-#   docker build -t camera-node ./pi
+#   docker build -t camera-node services/camera-node   (from the repository root)
 #   docker run --rm -p 8000:8000 --device /dev/video0 camera-node
 #
 # For the CSI ribbon camera on a Pi you also need the libcamera stack from the

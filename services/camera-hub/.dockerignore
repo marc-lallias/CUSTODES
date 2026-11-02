@@ -12,3 +12,7 @@ env/
 *.log
 .DS_Store
 *.md
+# runtime data and tests stay out of the image
+state/
+tests/
+.env

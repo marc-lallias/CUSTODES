@@ -34,6 +34,19 @@ This repository has an **Obsidian-compatible knowledge vault** in `docs/`. It is
 - `docs/tasks/`: planned work, investigations, future automation
 - `docs/prompts/`: reusable task prompts
 
+## Repository layout (since the 2026-11 reorganization)
+
+- `services/<name>/`: one folder per application service (`camera-hub`, `camera-node`, `dashboard`, `detector`, `skysim`, `hub-consumer`). Each folder holds the service's Dockerfile.
+- `compose.yaml` (root): the whole stack. `compose.dev.yaml` is the development overlay. `infra/compose.isolated.yaml` runs a throw-away copy next to a live stack.
+- `infra/cameras/`: camera descriptors and sample videos. `tests/`: cross-service tests. `tools/`, `research/`, `scripts/`, `archive/`: not services.
+- Old-to-new path mapping: [docs/architecture/reorganization-report.md](docs/architecture/reorganization-report.md).
+- Runtime data that must not be scanned, read or moved without approval. It includes legacy locations left in place:
+  - `camera_service/service/hub/state/` and `services/camera-hub/state/`
+  - `dashboard_service/service/video_source/` and `services/dashboard/video_source/`
+  - `services/dashboard/videos/`, `services/detector/debug/`, `services/skysim/output/`, `services/hub-consumer/captured/`
+  - the Docker volume `camera-hub_hub-state`
+- `detector/detection-service` and `simulator/skysim` are temporary symlinks into `services/`. They keep the old bind-mount paths valid for containers started before the reorganization.
+
 ## Scan exclusions and secrets
 
 Skip recursion into these directories wherever they occur: `.venv/`, `venv/`, `node_modules/`, `__pycache__/`, `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`, `.next/`, `.cache/`, `dist/`, `build/`, `coverage/`, `.git/`, `.obsidian/`, generated assets, logs, installed dependencies, mounted Docker volume data, and database storage directories. Scan only relevant source, configuration, manifests, and tests.

@@ -8,13 +8,14 @@ contract_id: skysim-viewer-api
 
 ## Participants and intent
 
-- Producer: [skysim](../services/skysim.md), `simulator/skysim/skysim/viewer.py` (`make_app`, aiohttp).
-- Consumers: browser (`skysim/web/index.html`), Docker health check, developers.
+- Producer: [skysim](../services/skysim.md), `services/skysim/skysim/viewer.py` (`make_app`, aiohttp).
+- Consumers: browser (`services/skysim/skysim/web/index.html`), Docker health check, developers.
 - Purpose: look at the simulated world and its ground truth from outside.
 
 ## Transport
 
-- HTTP + WebSocket on `network.viewer_port` (8090 in `config/sim_config.yaml`), bind `network.bind_host`.
+- HTTP + WebSocket on `network.viewer_port` (8090 in `services/skysim/config/sim_config.yaml`), bind `network.bind_host` (`0.0.0.0`).
+- The root `compose.yaml` runs skysim only with `--profile sim` and publishes 8090 on the host (plus the camera ports 6000–6003).
 
 ## Routes (`viewer.py:150-160`)
 
@@ -32,5 +33,6 @@ contract_id: skysim-viewer-api
 
 ## Verification
 
-- `simulator/skysim/skysim/viewer.py`; `simulator/skysim/Dockerfile` HEALTHCHECK.
+- `services/skysim/skysim/viewer.py`; `services/skysim/Dockerfile:33-34` HEALTHCHECK (`GET http://127.0.0.1:8090/api/state`).
+- `tests/smoke/compose-smoke.sh`: `GET /api/state` returned 200 inside the skysim container (2026-11-01, isolated copy).
 - Response schemas not catalogued — Unknown.

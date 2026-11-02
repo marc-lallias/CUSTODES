@@ -13,12 +13,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "architecture/interface-inventory.md",
+                "file": "contracts/camera-node-protocol.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "interface-inventory"
+              "title": "camera-node-protocol"
             }
           }
         ]
@@ -99,7 +99,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "architecture/interface-inventory.md",
+                "file": "contracts/camera-node-protocol.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -118,7 +118,7 @@
             "state": {
               "type": "outgoing-link",
               "state": {
-                "file": "architecture/interface-inventory.md",
+                "file": "contracts/camera-node-protocol.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
@@ -161,7 +161,7 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "architecture/interface-inventory.md",
+                "file": "contracts/camera-node-protocol.md",
                 "followCursor": false,
                 "showSearch": false,
                 "searchQuery": ""
@@ -190,41 +190,41 @@
   },
   "active": "f0d93e5997e3a4c5",
   "lastOpenFiles": [
+    "services/camera-node.md",
+    "contracts/hub-websocket-api.md",
+    "contracts/dashboard-browser-socketio.md",
+    "architecture/component-map.md.tmp.80348.2513e2a9303e",
+    "operations/docker-commands.md",
+    "operations/docker-commands.md.tmp.80348.bbfbd9bdbb34",
+    "architecture/system-overview.md.tmp.80348.4ceae39287b0",
+    "architecture/sedOnDJ8r",
+    "services/camera-hub.md.tmp.80348.27999790966e",
+    "decisions/README.md.tmp.80348.464780bf1b9b",
+    "services/dashboard.md.tmp.80348.b1df91aedf91",
+    "architecture/sedA0pqdG",
+    "decisions/0001-single-root-compose-project.md",
+    "decisions/0001-single-root-compose-project.md.tmp.80348.a6eccb4ea9fc",
+    "services/README.md.tmp.80348.575c6f33e9b6",
+    "architecture/startup-dependencies.md",
+    "operations/dockerfiles.md",
+    "operations/docker-compose-architecture.md",
+    "architecture/reorganization-report.md",
+    "architecture/target-repository-layout.md",
+    "architecture/service-dependency-map.md",
+    "architecture/repository-inventory.md",
+    "contracts/_contract-template.md",
+    "flows/camera-pose-update.md",
+    "flows/README.md",
+    "architecture/system-overview.md",
+    "architecture/component-map.md",
+    "architecture/interface-inventory.md",
     "contracts/detector-dashboard-socketio.md",
     "operations/local-development.md",
-    "operations/local-development.md.tmp.80348.af9657bf82e7",
     "architecture/code-copies.md",
-    "architecture/code-copies.md.tmp.80348.740163dc6264",
     "contracts/README.md",
     "00-home.md",
     "services/detector.md",
-    "architecture/component-map.md",
     "flows/hub-scenes-to-dashboard.md",
-    "contracts/dashboard-http-api.md",
-    "contracts/dashboard-browser-socketio.md",
-    "architecture/system-overview.md",
-    "tasks/documentation-audit-findings.md",
-    "tasks/documentation-audit-findings.md.tmp.80348.185147714722",
-    "operations/testing.md.tmp.80348.8f232f3044d1",
-    "operations/docker-runtime.md.tmp.80348.74ccd2cb35b8",
-    "architecture/interface-inventory.md.tmp.80348.1bd53f36779b",
-    "architecture/component-map.md.tmp.80348.357175b24e38",
-    "architecture/system-overview.md.tmp.80348.9b7af32b5b2f",
-    "flows/camera-pose-update.md",
-    "flows/camera-pose-update.md.tmp.80348.9f19dc5288ae",
-    "flows/mp4-sync-restart.md",
-    "flows/mp4-sync-restart.md.tmp.80348.28cc74d5af95",
-    "flows/detection-voxels-to-dashboard.md",
-    "flows/live-frame-streaming.md",
-    "contracts/skysim-viewer-api.md",
-    "contracts/scene-descriptor-json.md",
-    "contracts/hub-rest-api.md",
-    "contracts/camera-node-protocol.md",
-    "contracts/camera-frame-envelope.md",
-    "contracts/hub-websocket-api.md",
-    "services/skysim.md",
-    "services/dashboard.md",
-    "services/hub-consumer-example.md",
-    "services/camera-node.md"
+    "contracts/dashboard-http-api.md"
   ]
 }

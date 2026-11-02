@@ -1,0 +1,29 @@
+# Development overlay. Use it together with compose.yaml:
+#
+#   docker compose -f compose.yaml -f compose.dev.yaml up --build
+#
+# Only what differs from compose.yaml is here. Nothing reloads by itself (none of the
+# services has a reloader): after editing mounted code, restart that service:
+#   docker compose -f compose.yaml -f compose.dev.yaml restart dashboard
+
+services:
+  dashboard:
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"   # no root-owned __pycache__ in the mounted source tree
+    volumes:
+      # Live code: the dashboard source tree replaces the copy baked into the image.
+      # (This was the commented "DEV" mount of the old dashboard compose file.)
+      - ./services/dashboard:/app
+
+  hub:
+    environment:
+      LOG_LEVEL: DEBUG
+    # The project's geometry library, so the map renderer uses its own Scene/Camera
+    # classes instead of the built-in fallback (services/camera-hub/README.md,
+    # "Using your own project code"). Commented out, as it was in the old compose file:
+    # volumes:
+    #   - ./research/detection_service/src:/app/src:ro
+
+  skysim:
+    environment:
+      LOG_LEVEL: DEBUG

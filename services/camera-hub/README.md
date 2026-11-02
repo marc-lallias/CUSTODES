@@ -1,5 +1,7 @@
 # Camera hub
 
+> Lives in `services/camera-hub/`; the Raspberry Pi node is in `services/camera-node/` and the example consumer in `services/hub-consumer/`. Docker commands run from the repository root, against `compose.yaml`.
+
 A camera fleet service in Python, organised around **scenes**.
 
 A scene is a cube of observed space anchored to a GPS position — the volume you
@@ -27,16 +29,18 @@ timestamp of every frame**.
 ## Quick start
 
 ```bash
-docker compose up --build           # hub + two mock Pi nodes
-docker compose --profile demo up    # ...and the example consumer
+# from the repository root
+docker compose up --build                            # hub + two mock Pi nodes + dashboard + detector
+docker compose up --build hub pi-mock-1 pi-mock-2    # hub + two mock Pi nodes only
+docker compose --profile demo up consumer            # ...and the example consumer
 ```
 
 Then open <http://localhost:8080>.
 
-The three sample cameras load from `cameras/`. To watch the consumer side:
+The three sample cameras load from `infra/cameras/`. To watch the consumer side (from the repository root):
 
 ```bash
-python consumer/consumer.py --url ws://localhost:8765 --all --save-dir ./captured
+python services/hub-consumer/consumer.py --url ws://localhost:8765 --all --save-dir ./captured
 ```
 
 Frames land in `captured/<camera_id>/<epoch>.jpg` — the filename is the capture
@@ -84,7 +88,7 @@ and elevation, or press **Pick aim point on map** and click what it should
 watch. Set the horizontal FOV and the vertical one is derived from the aspect
 ratio.
 
-**Recorded (mp4).** Pick a file from `cameras/source_mp4/` instead of an
+**Recorded (mp4).** Pick a file from `infra/cameras/source_mp4/` instead of an
 address. Everything else is the same, so recorded feeds sit in a scene exactly
 as live ones do.
 
@@ -348,7 +352,8 @@ descriptor JSON, open in 3D, delete.
 ## The map render
 
 Rendering goes through **your own `visualize.Visualizer` and
-`map_manager.Basemap`**, vendored under `hub/vendor/` exactly as supplied (the
+`map_manager.Basemap`**, kept exactly as supplied as `visualize.py` and
+`map_manager.py` directly in `services/camera-hub/`, with no `vendor/` folder (the
 single change is making the `src.scene` / `src.camera` import fall back to
 `scene_model.py`, so the hub runs without the full project on the path). Build
 a Scene per descriptor, texture the OSM raster onto the ground plane, draw each
@@ -433,7 +438,7 @@ variables; the file wins where both are present.
 or with Docker:
 
 ```bash
-docker build -t camera-node ./pi
+docker build -t camera-node services/camera-node   # from the repository root
 docker run -d --restart unless-stopped -p 8000:8000 \
   --device /dev/video0 --device /dev/media0 -v /run/udev:/run/udev:ro \
   -e CAMERA_ID=pi_roof -e FPS=15 camera-node
@@ -473,30 +478,40 @@ restart of either side.
 ## Layout
 
 ```
-camera-service/
-├── docker-compose.yml
-├── cameras/                  camera_1.json … + source_mp4/camera_1.mp4 …
-├── hub/
-│   ├── app.py                entrypoint: loop + websocket server + Flask thread
-│   ├── protocol.py           the binary frame format, shared by everything
-│   ├── model.py              Scene + CameraSpec: cubes, poses, FOV geometry
-│   ├── store.py              the config authority, persisted to scenes.json
-│   ├── geo.py                ENU/geodetic/mercator maths
-│   ├── registry.py           one frame source per camera, reconciled to the store
-│   ├── hub_ws.py             the consumer websocket API
-│   ├── web.py                REST, MJPEG, snapshots, GeoJSON
-│   ├── mapview.py            OSM tiles + render via vendor/, Pillow fallback
-│   ├── scene_model.py        Scene/Camera/coords matching the project's interface
-│   ├── render_scene_html.py  interactive export, run as a subprocess
-│   ├── vendor/               visualize.py + map_manager.py as supplied
-│   ├── sources/
-│   │   ├── base.py           fan-out, backpressure, thread safe latest frame
-│   │   ├── file_source.py    mp4 playback paced to real time
-│   │   └── remote_source.py  Pi websocket client + clock sync
-│   ├── templates/dashboard.html
-│   └── static/{style.css,app.js}
-├── pi/pi_camera_node.py      the code that runs on the Raspberry Pi
-└── consumer/consumer.py      example downstream container
+(repository root)
+├── compose.yaml              every service; replaces the old per-folder docker-compose.yml
+├── infra/cameras/            cameras.json + source_mp4/camera_0.mp4 … camera_3.mp4
+├── services/
+│   ├── camera-hub/
+│   │   ├── Dockerfile, requirements.txt, run.sh
+│   │   ├── app.py                entrypoint: loop + websocket server + Flask thread
+│   │   ├── protocol.py           the binary frame format, shared by everything
+│   │   ├── model.py              Scene + CameraSpec: cubes, poses, FOV geometry
+│   │   ├── store.py              the config authority, persisted to scenes.json
+│   │   ├── geo.py                ENU/geodetic/mercator maths
+│   │   ├── registry.py           one frame source per camera, reconciled to the store
+│   │   ├── hub_ws.py             the consumer websocket API
+│   │   ├── web.py                REST, MJPEG, snapshots, GeoJSON
+│   │   ├── mapview.py            OSM tiles + render via visualize.py/map_manager.py, Pillow fallback
+│   │   ├── scene_model.py        Scene/Camera/coords matching the project's interface
+│   │   ├── src_shim.py           stand-in `src` package (scene_model) when the real one is not importable
+│   │   ├── render_scene_html.py  interactive export, run as a subprocess
+│   │   ├── visualize.py          as supplied (flat in this folder: there is no vendor/)
+│   │   ├── map_manager.py        as supplied
+│   │   ├── sources/
+│   │   │   ├── base.py           fan-out, backpressure, thread safe latest frame
+│   │   │   ├── file_source.py    mp4 playback paced to real time
+│   │   │   └── remote_source.py  Pi websocket client + clock sync
+│   │   ├── base.py, file_source.py, remote_source.py   older copies; only sources/ is imported
+│   │   ├── consumer.py           a copy of the example consumer (compose's `consumer` builds services/hub-consumer/)
+│   │   ├── templates/dashboard.html
+│   │   ├── static/{style.css,app.js}
+│   │   └── tests/                test_edge.py, test_tiles.py, test_orientation.py, test_dashboard.sh
+│   ├── camera-node/
+│   │   ├── pi_camera_node.py     the code that runs on the Raspberry Pi
+│   │   └── Dockerfile, requirements.txt, build_pi.sh, build_for_pi.sh, camera.json, pose_mock_{1,2}.json
+│   └── hub-consumer/consumer.py  example downstream container
+└── tests/integration/        integration_test.sh, test_reconnect.py
 ```
 
 ## Notes on the design
@@ -523,7 +538,8 @@ one that shows a flat but correct picture.
 
 The hub prefers your classes wherever they exist:
 
-* `hub/vendor/visualize.py` and `hub/vendor/map_manager.py` are your files. Keep
+* `services/camera-hub/visualize.py` and `services/camera-hub/map_manager.py`
+  (flat in the hub folder; there is no `vendor/` folder) are your files. Keep
   them in sync by copying over them; the only local change is the tolerant
   `Scene`/`Camera` import at the top of `visualize.py`.
 * `scene_model.py` is only a stand in. Mount your project so `src.scene` and
@@ -532,22 +548,26 @@ The hub prefers your classes wherever they exist:
   which path it took. If none fit, it says so and falls back rather than
   guessing silently.
 
-To mount the real project with compose:
+To mount the real project with compose (in the root `compose.yaml`, where this line
+is already present, commented out):
 
 ```yaml
   hub:
     volumes:
-      - ./cameras:/data/cameras:ro
+      - ./infra/cameras:/data/cameras:ro
       - hub-state:/data/state
-      - ../your-project/src:/app/src:ro     # add this
+      - ./research/detection_service/src:/app/src:ro     # uncomment this
 ```
 
 ## Verified
 
 Everything below was run against the code as it stands, after the move to
-scenes. The suites live in `tests/` — see `tests/README.md`.
+scenes. The suites that are in this repository live in `services/camera-hub/tests/`
+(`test_edge.py`, `test_tiles.py`, `test_orientation.py`, `test_dashboard.sh`) and
+`tests/integration/` (`integration_test.sh`, `test_reconnect.py`) — see `tests/README.md`
+(not in this repository).
 
-**Scene workflow — `tests/test_scenes.sh`.** Legacy descriptors imported as
+**Scene workflow — `tests/test_scenes.sh` (not in this repository).** Legacy descriptors imported as
 scenes; a scene created from a drawn square (2239 m cube, origin at the square's
 centre); its descriptor coming back in the project's own format; cameras placed
 with real poses and correct derived geometry (70° horizontal → 43° vertical,
@@ -558,23 +578,23 @@ restart with poses, URLs and colours intact.
 **Synchronised restart.** Four mp4 feeds restarted together landed on
 `media_pts` 2.800 s each — **0 ms spread**.
 
-**Pose polling — `tests/test_pose.py`, 10/10.** A node's pose adopted on
+**Pose polling — `tests/test_pose.py` (not in this repository), 10/10.** A node's pose adopted on
 connect and badged as coming from the node; a re-aim written to the node's
 config file picked up within a poll with no restart; the map cone and aim point
 following it; and an unchanged pose left alone rather than rewritten every poll.
 
-**Edge cases — `tests/test_edge.py`, 20/20.** Removing a camera mid-stream stops
+**Edge cases — `services/camera-hub/tests/test_edge.py`, 20/20.** Removing a camera mid-stream stops
 it and notifies subscribers; a `"*"` subscriber picks up cameras added later;
 two consumers on one camera stay independent, one throttled and one not;
 malformed JSON, unknown ops, duplicate ids, a missing mp4 and an unreachable
 node all produce clean errors and leave the session usable.
 
-**Reconnection — `tests/test_reconnect.py`, 12/12.** Killing a node mid-stream:
+**Reconnection — `tests/integration/test_reconnect.py`, 12/12.** Killing a node mid-stream:
 the source goes to `reconnecting`, keeps the camera registered, invents no
 frames, records the error and counts retries. On restart it reconnects unaided,
 re-measures the clock, and returns to `sensor_corrected` timestamps.
 
-**Tiles and rendering — `tests/test_tiles.py`, 12/12.** Against a local tile
+**Tiles and rendering — `services/camera-hub/tests/test_tiles.py`, 12/12.** Against a local tile
 server: 25 tiles fetched, stitched and textured; the hub identifies itself in
 the User-Agent; a second render served entirely from the disk cache with zero
 network hits; 8 concurrent renders from 8 threads all producing valid PNGs;
@@ -582,7 +602,7 @@ offline mode still yielding a picture and making no requests. Tile fetching is
 deliberately **serialised** behind a lock rather than parallel, to stay within
 the OSM usage policy.
 
-**Orientation — `tests/test_orientation.py`.** North ends up at the top of a
+**Orientation — `services/camera-hub/tests/test_orientation.py`.** North ends up at the top of a
 top-down render, checked with a red-north/blue-south probe raster. VTK's texture
 origin is bottom left while the mosaic's first row is the northern edge, so a
 mirrored basemap would leave the geometry right and the map underneath wrong.
@@ -597,14 +617,14 @@ scene, telemetry websocket connected, scene and camera dialogs opening and
 switching between live and mp4 modes, every control working, no console errors,
 no horizontal overflow down to 420 px.
 
-**Names and node descriptors — `tests/test_dup_desc.py`, 12/12.** The same name
+**Names and node descriptors — `tests/test_dup_desc.py` (not in this repository), 12/12.** The same name
 in two scenes accepted with distinct uids; a duplicate inside one scene refused;
 resolution by uid, by unambiguous name, and a refusal to guess on an ambiguous
 one; both survive a restart with stable uids. A node reporting the project's own
 descriptor placed correctly in its scene's frame (254, 134 m against 253, 133
 expected) with `center` read as the aim point.
 
-**Console — `tests/test_ui.py`, 10/10.** Inline scene actions opening and
+**Console — `tests/test_ui.py` (not in this repository), 10/10.** Inline scene actions opening and
 surviving a state poll; pause taking effect and **still paused after two polls**,
 which the old rebuild-everything render broke after a few seconds; resume;
 feed cards persisting rather than being torn down each poll; scenes framed in

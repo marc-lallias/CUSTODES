@@ -12,3 +12,5 @@ env/
 *.log
 .DS_Store
 *.md
+
+.env

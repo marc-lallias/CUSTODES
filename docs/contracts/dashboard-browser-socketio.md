@@ -8,13 +8,13 @@ contract_id: dashboard-browser-socketio
 
 ## Participants and intent
 
-- Server: [Dashboard](../services/dashboard.md), `dashboard_service/service/socket_events.py`, `app.py`, `realtime.py`.
-- Client: browser, `dashboard_service/service/static/js/dashboard.js` (`socket = io()`, same origin) and `deck_layers.js`.
-- Purpose: deliver the scene as small JSON `LayerSpec`s (`{id, deck_type, data, props}`, per `models.py` / README) and keep all open browsers in sync.
+- Server: [Dashboard](../services/dashboard.md), `services/dashboard/socket_events.py`, `app.py`, `realtime.py`.
+- Client: browser, `services/dashboard/static/js/dashboard.js` (`socket = io()`, same origin) and `deck_layers.js`.
+- Purpose: deliver the scene as small JSON `LayerSpec`s (`{id, deck_type, data, props}`, per `models.py` / `services/dashboard/README.md`) and keep all open browsers in sync.
 
 ## Transport
 
-- Socket.IO on the dashboard's HTTP port (default 5000), default namespace. No authentication.
+- Socket.IO on the dashboard's HTTP port (default 5000; published as host port 5000 by the root `compose.yaml`, service `dashboard`, container `custo-web`), default namespace. No authentication.
 
 ## Client → server events
 
@@ -44,7 +44,7 @@ contract_id: dashboard-browser-socketio
 
 - Server: `socket_events.py:55-198`, `app.py:140-150, 277, 289`, `realtime.py:54,95`.
 - Client: `static/js/dashboard.js` (`socket.on("scene_reloaded" | "hub_scenes" | "dynamic_layer" | "remove_dynamic_layer", …)` around lines 1150–1226).
-- Tests: `dashboard_service/service/test/manual_push_test.py` (manual).
+- Tests: `services/dashboard/test/manual_push_test.py` (manual).
 
 ## Related flows
 

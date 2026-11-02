@@ -1,5 +1,8 @@
 # Scene Inspector
 
+> Lives in `services/dashboard/`. Docker commands run from the repository root,
+> against `compose.yaml` (service `dashboard`).
+
 A clean Flask dashboard for a geospatial scene: a sidebar of toggles on the
 left, a large interactive deck.gl map on the right, and **live updates over
 WebSockets** — flipping a toggle adds/removes map layers instantly, with no
@@ -13,7 +16,7 @@ plugs in at two clearly marked spots.
 ## What's in the box
 
 ```
-web_dashboard/
+services/dashboard/
 ├── app.py              # Flask + SocketIO entry point and routes (+ /api/sphere)
 ├── config.py           # env-based config (host, port, GeoServer, terrain, video)
 ├── models.py           # LayerState + LayerSpec (shared server/client vocabulary)
@@ -33,13 +36,12 @@ web_dashboard/
 │   └── js/
 │       ├── deck_layers.js   # LayerSpec → deck.gl layer (incl. 3D sphere mesh)
 │       └── dashboard.js     # map init, terrain, GeoServer, sockets, live push
-├── tests/
+├── test/
 │   ├── manual_push_test.py  # runnable check for the server → client push
 │   └── hub_import_test.py   # runnable check of the camera-hub import
 ├── requirements.txt
-├── Dockerfile
-├── docker-compose.yml
-└── videos/             # (future) per-camera clips, mounted as a volume
+├── Dockerfile          # built by the root compose.yaml (service "dashboard")
+└── videos/             # (future) per-camera clips, mounted as a volume (root compose.yaml)
 ```
 
 ### How it fits together
@@ -66,7 +68,7 @@ it, so the camera never jumps.
 Requires Python 3.10+.
 
 ```bash
-cd web_dashboard
+cd services/dashboard
 python -m venv .venv && source .venv/bin/activate   # optional
 pip install -r requirements.txt
 python app.py
@@ -79,21 +81,27 @@ are broadcast.)
 ## Run it with Docker Compose
 
 ```bash
-cd web_dashboard
-docker compose up --build
+# from the repository root
+docker compose up --build dashboard            # also starts the hub (depends_on)
+docker compose up --build --no-deps dashboard  # the web app only
 ```
 
 Open **http://localhost:5000**.
 
-Only the web app runs. The `./videos` folder is mounted read-only at
-`/app/videos`, ready for the camera-preview feature — no rebuild needed when
-you add clips later.
+With `--no-deps` only the web app runs. The `services/dashboard/videos` folder
+is mounted read-only at `/app/videos`, ready for the camera-preview feature — no
+rebuild needed when you add clips later.
+
+Inside Compose the dashboard reaches the hub by service name, `ws://hub:8765` /
+`http://hub:8080`. To point it elsewhere, set `HUB_WS_URL` / `HUB_HTTP_URL` in
+the root `.env` (see `.env.example`), e.g. `ws://host.docker.internal:8765` /
+`http://host.docker.internal:8080` for a hub running on the Docker host.
 
 ---
 
 ## Live import from the camera hub
 
-The camera hub (`camera_service`) owns the real scenes and camera poses. On
+The camera hub (`services/camera-hub`) owns the real scenes and camera poses. On
 startup the dashboard opens a websocket to it, asks once for everything, and
 then re-imports whenever the hub reports a change — a camera added, moved,
 paused or removed shows up on the map within a second, with no polling and no
@@ -374,8 +382,8 @@ python app.py
 
 # Terminal 2 — run the test
 pip install "python-socketio[client]"
-python tests/manual_push_test.py                 # localhost:5000, 10 frames
-python tests/manual_push_test.py --frames 15 --url http://127.0.0.1:5000
+python test/manual_push_test.py                  # localhost:5000, 10 frames
+python test/manual_push_test.py --frames 15 --url http://127.0.0.1:5000
 ```
 
 It prints each frame's position and exits `0` on success, `1` on failure.
@@ -399,9 +407,9 @@ switchable folder. Everything below is additive.
    `cameras: [{id, name, position}]` (see `Dashboard.snapshot`). No backend
    change needed to know which cameras exist.
 
-2. **Serve the files.** Uncomment the `/videos/<path>` route in `app.py`
-   (`send_from_directory(Config.VIDEO_FOLDER, ...)`). Clips already mount at
-   `/app/videos` via `docker-compose.yml`.
+2. **Serve the files.** Already in place: the `/videos/<path>` route in `app.py`
+   serves them (`send_from_directory` on `Config.VIDEO_FOLDER`). Clips already
+   mount at `/app/videos` via the root `compose.yaml` (service `dashboard`).
 
 3. **Render the players.** Fill in `renderCameraPreviews(cameras)` in
    `dashboard.js` (a ready-to-use stub is in the file) and remove `hidden` from

@@ -12,9 +12,9 @@ The dashboard starts, or anything changes in the hub (scene or camera added, edi
 
 ## Sequence
 
-1. **Startup.** `dashboard_service/service/app.py` optionally auto-loads `default_load/`, then starts `HubClient(Config.HUB_WS_URL, on_state=on_hub_state)` if `HUB_ENABLED`.
+1. **Startup.** `services/dashboard/app.py` optionally auto-loads `default_load/`, then starts `HubClient(Config.HUB_WS_URL, on_state=on_hub_state)` if `HUB_ENABLED`. In the root `compose.yaml`, `HUB_WS_URL` defaults to `ws://hub:8765` and `HUB_HTTP_URL` to `http://hub:8080` (hub service name); the dashboard `depends_on` the hub with `condition: service_started` only, so readiness comes from the reconnect loop below.
 2. **Hub link.** `hub_client.py` connects, sends `{"op":"list"}`, and receives `{"op":"cameras","scenes","cameras"}`. It never subscribes to frames ([Hub WebSocket API](../contracts/hub-websocket-api.md)).
-3. **Change.** The hub broadcasts `registry_event` after REST or WS mutations (`hub/web.py`, `hub/hub_ws.py`, `hub/registry.py`). `HubClient` sets a refresh event; `_refresher` waits a settle delay and sends one `list`.
+3. **Change.** The hub broadcasts `registry_event` after REST or WS mutations (`services/camera-hub/web.py`, `hub_ws.py`, `registry.py`). `HubClient` sets a refresh event; `_refresher` waits a settle delay and sends one `list`.
 4. **Import.** `on_hub_state` → `hub_import.ingest(...)` (`hub_source.py:HubImport`). If a file-loaded scene suspended the hub, only `hub_scenes` is emitted. If the fingerprint is unchanged, nothing happens. Otherwise `hub_import.build()` produces a `HubSceneSource` (through `JsonSceneSource`, so frustums/overlap/voxel grid use the same code as file scenes).
 5. **Publish.** `socket_events.publish_scene(...)` broadcasts `scene_reloaded` (with `recenter=False` for background refreshes) ([Dashboard browser Socket.IO](../contracts/dashboard-browser-socketio.md)).
 6. **User choice.** A browser can emit `select_hub_scene {scene_id}` (or `null` for all). The server rebuilds and broadcasts, so every viewer follows the choice. `load_json_scene` suspends hub-driven redraws.
@@ -44,9 +44,10 @@ sequenceDiagram
 
 ## Verification
 
-- Source: `dashboard_service/service/app.py:255-330`, `hub_client.py:150-200`, `hub_source.py`, `socket_events.py:publish_scene`.
-- Manual check: `python test/hub_import_test.py --url ws://localhost:8765` against a running hub; `curl localhost:5000/api/hub`.
+- Source: `services/dashboard/app.py:255-330`, `hub_client.py:150-200`, `hub_source.py`, `socket_events.py:publish_scene`.
+- Manual check: from `services/dashboard/`, `python test/hub_import_test.py --url ws://localhost:8765` against a hub on the host's port 8765; `curl localhost:5000/api/hub`.
+- Compose check: `tests/smoke/compose-smoke.sh` verifies `GET /api/hub` reports `connected` with updates, and that a hub camera's `snapshot.jpg` is served through the dashboard proxy (27/27 passed on 2026-11-01, isolated copy).
 
 ## Impact of a change
 
-Changing hub camera/scene view fields (`registry.camera_view`, `Scene.to_view`) affects `hub_source.py` translation and the hub console `static/app.js`.
+Changing hub camera/scene view fields (`registry.camera_view`, `Scene.to_view`) affects `services/dashboard/hub_source.py` translation and the hub console `services/camera-hub/static/app.js`.

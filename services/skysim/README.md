@@ -1,16 +1,18 @@
 # skysim: simulated sky cameras
 
+> Lives in `services/skysim/`; the file paths and Python commands below are relative to that folder. Docker commands run from the repository root, against `compose.yaml` (service `skysim`, profile `sim`).
+
 Stands in for the real camera nodes. It reads a scene exported by the hub (for example `scenes/scene-1.json`), renders what every camera would see in a 3-D world (ground, sky with an azimuth/elevation grid, landmarks, flying objects), and serves each camera on the websocket port of its `url` with **exactly the protocol of `pi_camera_node.py`**. A web viewer shows the whole scene from outside.
 
 ## Quick start
 
 ```bash
-docker compose up --build
+docker compose --profile sim up --build skysim
 ```
 
-* Cameras: `ws://127.0.0.1:6000` to `6003`, the ports from the scene's `url`s. Point the hub at the same scene as usual.
+* Cameras: `ws://127.0.0.1:6000` to `6003`, the ports from the scene's `url`s. Point the hub at the same scene as usual. A hub in the same compose project (the `hub` service) reaches the cameras as `ws://skysim:6000` to `6003`, while the scene file's `ws://127.0.0.1:600x` URLs only work for a hub running on the host (skysim itself only uses the port of each `url`, see `skysim/scene.py`).
 * Viewer: http://localhost:8090
-* Settings: `config/sim_config.yaml`, every key commented. Saving the file applies the `image` and `objects` sections immediately; other sections need `docker compose restart`.
+* Settings: `config/sim_config.yaml`, every key commented. Saving the file applies the `image` and `objects` sections immediately; other sections need `docker compose --profile sim restart skysim`.
 * Another scene: drop it into `scenes/` and set `scene:` in the config.
 
 Without Docker (Linux, Python 3.10+): `pip install -r requirements.txt`, then `python -m skysim --config config/sim_config.yaml`.

@@ -1,15 +1,16 @@
 #!/bin/bash
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"   # repository root
 # Full stack in one shot: pi node, hub, REST add, consumer.
-cd /home/claude/camera-service/pi
+cd "$ROOT/services/camera-node"
 python3 pi_camera_node.py --camera-id pi_test --port 8000 --capture file \
-  --file /home/claude/camera-service/cameras/source_mp4/camera_2.mp4 \
+  --file "$ROOT/infra/cameras/source_mp4/camera_2.mp4" \
   --fps 10 --max-width 640 > /tmp/pi.log 2>&1 &
 PI=$!
 sleep 3
 
-cd /home/claude/camera-service/hub
-CAMERAS_DIR=/home/claude/camera-service/cameras \
-VIDEO_DIR=/home/claude/camera-service/cameras/source_mp4 \
+cd "$ROOT/services/camera-hub"
+CAMERAS_DIR="$ROOT/infra/cameras" \
+VIDEO_DIR="$ROOT/infra/cameras/source_mp4" \
 STATE_DIR=/tmp/state MAP_OFFLINE=1 python3 app.py > /tmp/hub.log 2>&1 &
 HUB=$!
 sleep 7
@@ -35,7 +36,7 @@ print('  ts=%.3f iso=%s src=%s age=%sms device=%s' % (
   f['ts'], f['iso'], f['ts_source'], f['age_ms'], f.get('ts_device')))"
 
 echo "### consumer: subscribe to everything"
-cd /home/claude/camera-service/consumer
+cd "$ROOT/services/hub-consumer"
 python3 consumer.py --url ws://localhost:8765 --all --duration 6 --print-every 200 2>&1 | tail -8
 
 echo "### health"

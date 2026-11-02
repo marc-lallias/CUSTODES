@@ -19,7 +19,7 @@ PORT = 8899
 os.environ["NO_PROXY"] = "127.0.0.1,localhost"
 os.environ["no_proxy"] = "127.0.0.1,localhost"
 os.environ["OSM_TILE_URL"] = f"http://127.0.0.1:{PORT}/{{z}}/{{x}}/{{y}}.png"
-sys.path.insert(0, "/home/claude/camera-service/hub")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # services/camera-hub
 
 served = {"count": 0, "agents": set(), "paths": []}
 lock = threading.Lock()

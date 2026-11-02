@@ -8,14 +8,14 @@ contract_id: detector-dashboard-socketio
 
 ## Participants and intent
 
-- Producer: [Detector](../services/detector.md), `detector/detection-service/detector/outputs/dashboard.py` (`@register("dashboard", "socketio")`, `socketio.AsyncClient`). Also the manual script `dashboard_service/service/send_voxels.py`.
-- Consumer: [Dashboard](../services/dashboard.md), `dashboard_service/service/socket_events.py` (`handle_voxel_update`, `clear_voxels` handler) → `voxel_store.py`. Detector stand-in: `tools/mock_dashboard.py`.
+- Producer: [Detector](../services/detector.md), `services/detector/detector/outputs/dashboard.py` (`@register("dashboard", "socketio")`, `socketio.AsyncClient`). Also the manual script `services/dashboard/send_voxels.py`.
+- Consumer: [Dashboard](../services/dashboard.md), `services/dashboard/socket_events.py` (`handle_voxel_update`, `clear_voxels` handler) → `voxel_store.py`. Detector stand-in: `services/detector/tools/mock_dashboard.py`.
 - Purpose: show live detection voxels on the dashboard map.
 
 ## Transport and discovery
 
 - Socket.IO (python-socketio client → Flask-SocketIO server), default namespace.
-- URL: detector `outputs[].url` in `config.yaml`, default `${DASHBOARD_URL:-http://localhost:5000}`; compose sets `DASHBOARD_URL` (default `http://dashboard:5000`). Optional `socketio_path`, `transports`, `namespaces` options pass through to `connect`.
+- URL: detector `outputs[].url` in `services/detector/config.yaml:108`, default `${DASHBOARD_URL:-http://localhost:5000}`; the root `compose.yaml` sets `DASHBOARD_URL` (default `http://dashboard:5000`, the dashboard's service name on the `custodes` network; `http://host.docker.internal:5000` reaches a dashboard running on the Docker host). Profile `detector-demo` points `detector-demo` at the stand-in `http://mock-dashboard:5000`. Optional `socketio_path`, `transports`, `namespaces` options pass through to `connect`.
 - Authentication: none.
 
 ## Events
@@ -33,7 +33,7 @@ Committed `config.yaml` enables `channels: [voxels, info]`; `detections` is opt-
 
 ### Voxel key semantics
 
-- `(i, j, k)` index a lattice of cubes of edge `CELL_M` (10.0 m, `dashboard_service/service/voxel_grid.py`) starting at the scene box's minimum corner, in local metres (x=east, y=north, z=up).
+- `(i, j, k)` index a lattice of cubes of edge `CELL_M` (10.0 m, `services/dashboard/voxel_grid.py`) starting at the scene box's minimum corner, in local metres (x=east, y=north, z=up).
 - The detector re-maps its own `voxel_size` onto the dashboard lattice; its output `cell_m` must equal the dashboard's `CELL_M` (`outputs/dashboard.py` docstring; `VOXEL_CELL_M` env on the dashboard).
 - No scene id is carried: the dashboard shows one scene, so the detector output's `scene` option selects which scene to send.
 
@@ -47,9 +47,9 @@ Committed `config.yaml` enables `channels: [voxels, info]`; `detections` is opt-
 
 ## Verification
 
-- Producer: `detector/detection-service/detector/outputs/dashboard.py`; `dashboard_service/service/send_voxels.py` (byte-identical copy at `detector/detection-service/tests/send_voxels.py`).
-- Consumer: `dashboard_service/service/socket_events.py:126-141`.
-- Tests: detector `tests/test_outputs.py`, `tests/test_integration.py` (against `tools/mock_dashboard.py`, not the real dashboard).
+- Producer: `services/detector/detector/outputs/dashboard.py`; `services/dashboard/send_voxels.py` (byte-identical copy at `services/detector/tests/send_voxels.py`, re-checked 2026-11-01, see [code copies](../architecture/code-copies.md)).
+- Consumer: `services/dashboard/socket_events.py:126-141`.
+- Tests: detector `services/detector/tests/test_outputs.py`, `tests/test_integration.py` (against `tools/mock_dashboard.py`, not the real dashboard). Against the real dashboard, `tests/smoke/compose-smoke.sh` only checks that the detector logs `output dashboard ready` (connection to `http://dashboard:5000`); it does not check that voxels are displayed.
 
 ## Related flows
 

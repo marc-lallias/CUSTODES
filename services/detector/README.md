@@ -1,5 +1,8 @@
 # Flying-object detection service
 
+> Lives in `services/detector/`; the `pip` and `python` commands below run from this folder. `docker compose`
+> commands run from the repository root, against `compose.yaml` (service `detector`).
+
 Finds things that fly and places them in the 3D world, using only what the
 cameras see and where the hub says the cameras are. It is `ray_voxel.cpp` made
 live: **every camera adds up its changed pixels along their rays; where the
@@ -27,7 +30,8 @@ pip install -r requirements.txt
 python -m detector --config config.yaml --check       # says what the config means, connects to nothing
 python -m detector --config config.yaml
 ```
-or `docker compose up -d detector` (see `docker-compose.yml`; `--profile demo` adds the stand-ins).
+or `docker compose up -d detector` (see `compose.yaml`; `docker compose --profile detector-demo up --build detector-demo`
+runs it against the stand-ins `mock-hub` and `mock-dashboard`, stand-in dashboard on http://localhost:5001).
 Set `hub.url` and the dashboard `url` in `config.yaml`, or `HUB_URL` / `DASHBOARD_URL`.
 
 ### Docker: after you change `config.yaml`
@@ -36,18 +40,19 @@ The service reads the file **once, at start**. In compose the file is mounted in
 container sees your edit, but a running service does not:
 
 ```bash
-docker compose up -d --force-recreate detector     # only the detector, reading the file again
-docker compose logs detector | head -5             # which file it read, and when it was saved (UTC)
-docker compose run --rm detector --check           # what the container reads; starts nothing
+docker compose up -d --no-deps --force-recreate detector     # only the detector, reading the file again
+docker compose logs detector | head -5                       # which file it read, and when it was saved (UTC)
+docker compose run --rm --no-deps detector --check           # what the container reads; starts nothing
 ```
 
 Still not what you wrote? The usual causes:
 
-* **`HUB_URL` / `DASHBOARD_URL`.** Compose sets them (`ws://hub:8765`, `http://dashboard:5000`), and an
-  environment variable **wins** over a default written as `${HUB_URL:-...}` in the file. Write the plain
-  address in `config.yaml` (`url: ws://192.168.1.10:8765`), or put the addresses in a `.env` file next to
-  `docker-compose.yml` (see `.env.example`).
-* **Another copy.** Compose mounts `./config.yaml` from the folder that holds `docker-compose.yml`.
+* **`HUB_URL` / `DASHBOARD_URL`.** Compose sets them (default `ws://hub:8765`, `http://dashboard:5000`: the hub
+  and the dashboard on the project network), and an environment variable **wins** over a default written as
+  `${HUB_URL:-...}` in the file. Write the plain
+  address in `config.yaml` (`url: ws://192.168.1.10:8765`), or put the addresses in a `.env` file at the
+  repository root, next to `compose.yaml` (see the root `.env.example`).
+* **Another copy.** Compose mounts `./services/detector/config.yaml`, relative to the repository root that holds `compose.yaml`.
 * **`docker run` instead of compose.** The image holds the copy made at build time. Mount yours
   (`-v "$PWD/config.yaml:/app/config.yaml:ro"`) or rebuild.
 
@@ -59,23 +64,25 @@ open in the browser at `http://127.0.0.1:8080` is on your computer, so the detec
 | the hub (or dashboard) runs... | address to put in `HUB_URL` / `DASHBOARD_URL` |
 |---|---|
 | on this computer, outside Docker | `ws://host.docker.internal:8765` / `http://host.docker.internal:5000` |
-| in this compose project (`--profile demo`) | `ws://hub:8765` / `http://dashboard:5000` (service name, internal port) |
+| in this compose project (`compose.yaml`) | `ws://hub:8765` / `http://dashboard:5000` (service name, internal port) |
 | in another compose project | join its network and use its service name, or publish its ports and use `host.docker.internal` |
 | on another computer | its IP: `ws://192.168.1.10:8765` |
 
-`host.docker.internal` is built in on Docker Desktop; `docker-compose.yml` adds it for Linux. The hub must
+`host.docker.internal` is built in on Docker Desktop; `compose.yaml` adds it for Linux. For a hub on this computer,
+put `HUB_URL=ws://host.docker.internal:8765` in the `.env` at the repository root and start only the detector:
+`docker compose up -d --no-deps detector`. The hub must
 listen on `0.0.0.0` (yours does by default), and if it is itself a container, port 8765 must be published.
 Test from inside the detector's container, without starting the service:
 
 ```bash
-docker compose run --rm --entrypoint python detector -c "import socket; socket.create_connection(('host.docker.internal', 8765), 3); print('reachable')"
+docker compose run --rm --no-deps --entrypoint python detector -c "import socket; socket.create_connection(('host.docker.internal', 8765), 3); print('reachable')"
 ```
 
 "Connection refused" = nothing listens at that address; a timeout = a firewall in between. The service now
 prints a `hint:` line after the first refused connection when it sees `127.0.0.1` inside a container.
 
-One service only: `docker compose up -d detector`. `hub` and `dashboard` are in the `demo` profile and
-start only with `--profile demo`.
+One service only: `docker compose up -d --no-deps detector` (without `--no-deps` compose also starts `hub`). The
+stand-ins `mock-hub` and `mock-dashboard` are in the `detector-demo` profile and start only with `--profile detector-demo`.
 
 ## The config: one file, `config.yaml`
 
@@ -231,7 +238,7 @@ draws it (`docs/coverage_simu11.png`). `python tools/scene_report.py your_scene.
 picture, before any camera is connected. Before and after: `docs/rays_before_after.png`.
 
 **2. Is the object big enough, in pixels?** One pixel is 3.5-5 m wide at 4-5 km on a 1280 px camera, and 7-10 m
-on a 640 px one (INTEGRATION.md's example has 1280x720 cameras streaming 640x360 frames: check what your hub
+on a 640 px one (INTEGRATION.md's example, not in this repository, has 1280x720 cameras streaming 640x360 frames: check what your hub
 really sends). An object covering a fraction of a pixel changes it by that fraction of its contrast. The table
 in *How it detects* is the measured picture: an aircraft 1.0-1.7 px wide is found in 95 % of ticks, by the two
 cameras that see it 1.5-1.7 px wide; the camera that sees it 1.0 px wide (4.7 km) never has enough evidence of

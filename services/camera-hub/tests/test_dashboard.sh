@@ -1,8 +1,10 @@
 #!/bin/bash
-cd /home/claude/camera-service/hub
+HUB_DIR="$(cd "$(dirname "$0")/.." && pwd)"   # services/camera-hub
+ROOT="$(cd "$HUB_DIR/../.." && pwd)"          # repository root
+cd "$HUB_DIR"
 rm -rf /tmp/state && mkdir -p /tmp/state
-CAMERAS_DIR=/home/claude/camera-service/cameras \
-VIDEO_DIR=/home/claude/camera-service/cameras/source_mp4 \
+CAMERAS_DIR="$ROOT/infra/cameras" \
+VIDEO_DIR="$ROOT/infra/cameras/source_mp4" \
 STATE_DIR=/tmp/state MAP_OFFLINE=1 python3 app.py > /tmp/hub.log 2>&1 &
 HUB=$!
 sleep 7

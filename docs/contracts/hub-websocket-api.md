@@ -8,14 +8,14 @@ contract_id: hub-websocket-api
 
 ## Participants and intent
 
-- Producer / owner: [Camera hub](../services/camera-hub.md), `camera_service/service/hub/hub_ws.py` (`HubWebsocketServer`, `ClientSession`).
-- Consumers: [Dashboard](../services/dashboard.md) (`dashboard_service/service/hub_client.py`), [Detector](../services/detector.md) (`detector/detection-service/detector/hub_client.py`), [example consumer](../services/hub-consumer-example.md) (`consumer/consumer.py`), the hub's own console (`hub/static/app.js`), detector `tools/mock_hub/` (re-implements the server side).
+- Producer / owner: [Camera hub](../services/camera-hub.md), `services/camera-hub/hub_ws.py` (`HubWebsocketServer`, `ClientSession`).
+- Consumers: [Dashboard](../services/dashboard.md) (`services/dashboard/hub_client.py`), [Detector](../services/detector.md) (`services/detector/detector/hub_client.py`), [example consumer](../services/hub-consumer-example.md) (`services/hub-consumer/consumer.py`), the hub's own console (`services/camera-hub/static/app.js`), detector `services/detector/tools/mock_hub/` (re-implements the server side).
 - Purpose: discover scenes/cameras, subscribe to frame streams, manage scenes/cameras, receive change notifications.
 
 ## Transport and discovery
 
 - Protocol: WebSocket (`websockets` library). Control messages are JSON **text**; frames are **binary** (see [Camera frame envelope](camera-frame-envelope.md)). Binary messages from clients are rejected with an `error`.
-- Address: `ws://<host>:WS_PORT`, default port 8765, bind `WS_HOST` (default `0.0.0.0`). Consumers configure it via `HUB_WS_URL` (dashboard), `hub.url` / `HUB_URL` (detector), `--url` / `HUB_URL` (consumer).
+- Address: `ws://<host>:WS_PORT`, default port 8765, bind `WS_HOST` (default `0.0.0.0`). Consumers configure it via `HUB_WS_URL` (dashboard), `hub.url` / `HUB_URL` (detector), `--url` / `HUB_URL` (consumer). Code defaults are `ws://localhost:8765` (`services/dashboard/config.py:71`, `services/detector/config.yaml:95`, `services/hub-consumer/consumer.py:144`); in the root `compose.yaml` all three are set to `ws://hub:8765` (the hub's service name on the `custodes` project network), and the host publishes port 8765.
 - Version: no version field. The `welcome` message lists supported `ops`.
 - Authentication: none in code.
 
@@ -50,17 +50,18 @@ Cameras may be named by `uid` (e.g. `cam_…`) or label; an ambiguous label is r
 ## Errors and lifecycle
 
 - Error shape: `{"op":"error","message":<text>, "request":<op>}`; `request` is present for failed ops (`ClientSession.error`). Unknown op → `unknown op '<op>'`.
-- No server-side retry; clients reconnect on their own: dashboard every `HUB_RECONNECT_S` (default 5 s); detector with backoff `reconnect_min_s`..`reconnect_max_s` (1..30 s in `config.yaml`); hub console retries from 1 s doubling to 15 s (`static/app.js:connectWs`). The detector sends `list` immediately on every `registry_event` (`detector/detection-service/detector/hub_client.py:125-129`).
+- No server-side retry; clients reconnect on their own: dashboard every `HUB_RECONNECT_S` (default 5 s); detector with backoff `reconnect_min_s`..`reconnect_max_s` (1..30 s in `config.yaml`); hub console retries from 1 s doubling to 15 s (`static/app.js:connectWs`). The detector sends `list` immediately on every `registry_event` (`services/detector/detector/hub_client.py:125-129`).
 - Dashboard batches bursts of `registry_event` into one `list` after a settle delay (`hub_client.py:_refresher`).
-- Frame back-pressure: each subscription reads its own queue from `FrameSource.subscribe()`, `maxsize = max_queue` (default 4); when full the **oldest frame is dropped** (`hub/sources/base.py:90,136,163`). The client `fps` cap skips frames in `Subscription._pump`.
+- Frame back-pressure: each subscription reads its own queue from `FrameSource.subscribe()`, `maxsize = max_queue` (default 4); when full the **oldest frame is dropped** (`services/camera-hub/sources/base.py:90,136,163`). The client `fps` cap skips frames in `Subscription._pump`.
 - Event back-pressure: each client's `registry_event` queue holds 64 messages; on overflow **new events are silently dropped** (`registry.py:watch`/`notify`, lines 48–63).
 - Subscriptions are bound to a specific source object. `camera_restarted` triggers a rebind; `sync_restart` does **not** emit `camera_restarted`, so existing subscriptions to mp4 cameras appear to stay bound to the stopped sources — inferred from code, not executed (see [Synchronised mp4 restart](../flows/mp4-sync-restart.md)).
 
 ## Verification
 
-- Producer: `camera_service/service/hub/hub_ws.py`, `registry.py`.
-- Consumers: `dashboard_service/service/hub_client.py:150-190`; `detector/detection-service/detector/hub_client.py:78-143`; `camera_service/service/consumer/consumer.py`.
-- Tests: `camera_service/test/test_edge.py` (needs a running hub on `ws://127.0.0.1:8765`); `dashboard_service/service/test/hub_import_test.py`; detector tests run against `tools/mock_hub`, whose `hub_ws.py` is pinned by SHA-256 in `tests/test_integration.py:24,34` and is currently byte-identical to the hub's.
+- Producer: `services/camera-hub/hub_ws.py`, `registry.py`.
+- Consumers: `services/dashboard/hub_client.py:150-190`; `services/detector/detector/hub_client.py:78-143`; `services/hub-consumer/consumer.py`.
+- Tests: `services/camera-hub/tests/test_edge.py` (starts its own hub from `services/camera-hub/` and connects to `ws://127.0.0.1:8765`, so that port must be free; on 2026-11-01 13 of 19 checks passed, the 6 failures expect cameras `camera_1`/`camera_3` that `infra/cameras/cameras.json` does not define); `services/dashboard/test/hub_import_test.py`; detector tests run against `services/detector/tools/mock_hub`, whose `hub_ws.py` is pinned by SHA-256 in `services/detector/tests/test_integration.py:24,34` and is currently byte-identical to the hub's (re-checked 2026-11-01, see [code copies](../architecture/code-copies.md)).
+- Compose wiring: `tests/smoke/compose-smoke.sh` checks that the detector connects to `ws://hub:8765`, that the dashboard's `GET /api/hub` reports `connected`, and that the consumer (profile `demo`) receives frames (27/27 checks passed on 2026-11-01, isolated copy).
 
 ## Related flows
 
