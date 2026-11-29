@@ -85,6 +85,11 @@ def create_app() -> tuple[Flask, SocketIO]:
         "terrain": {
             "demUrl": Config.TERRAIN_DEM_URL,
         },
+        "voxelIcons": {
+            "maxZoom": Config.VOXEL_ICON_ZOOM,
+            "maxVoxels": Config.VOXEL_ICON_MAX,
+            "clusterM": Config.VOXEL_ICON_CLUSTER_M,
+        },
     }
 
     # The live-detection voxel store is a WEB-SERVER singleton: the detection
@@ -121,7 +126,7 @@ def create_app() -> tuple[Flask, SocketIO]:
 
     # What the camera hub has told us, and which of its scenes is on the map.
     # The websocket client below fills it; the sidebar's scene picker reads it.
-    hub_import = HubImport(http_base=Config.HUB_HTTP_URL)
+    hub_import = HubImport(http_base=Config.HUB_HTTP_URL, preferred=Config.HUB_SCENE)
 
     # Passing None when the hub is off is what makes the sidebar say "switched
     # off" instead of pretending to connect to something nobody asked for.

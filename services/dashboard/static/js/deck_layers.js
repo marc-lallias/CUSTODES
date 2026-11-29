@@ -18,6 +18,8 @@ const LAYER_CONSTRUCTORS = {
   GeoJsonLayer: deck.GeoJsonLayer,         // GeoServer WFS features (GeoJSON)
   PolygonLayer: deck.PolygonLayer,         // for filled frustum far faces (translucent)
   SimpleMeshLayer: deck.SimpleMeshLayer,   // real 3D sphere (mesh-layers)
+  IconLayer: deck.IconLayer,               // detection icons when zoomed out
+  TextLayer: deck.TextLayer,               // voxel count next to those icons
 };
 
 // Per-type accessors that read fields from each data record. The field names
@@ -58,6 +60,15 @@ const LAYER_ACCESSORS = {
     getElevation: (d) => d.elevation || 0,
   },
   GeoJsonLayer: {}, // data is a GeoJSON FeatureCollection; styling via props
+  IconLayer: {
+    getPosition: (d) => d.position,
+    getColor: (d) => d.color || [255, 255, 255],
+  },
+  TextLayer: {
+    getPosition: (d) => d.position,
+    getText: (d) => String(d.text ?? ""),
+    getColor: (d) => d.color || [255, 255, 255],
+  },
 };
 
 /* ---- Meshes for SimpleMeshLayer (generated once) ------------------------

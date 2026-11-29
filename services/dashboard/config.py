@@ -43,6 +43,14 @@ class Config:
     # A detection voxel that isn't refreshed within this many seconds resets to
     # 0 (disappears). Set 0 to keep voxels until explicitly cleared.
     VOXEL_RESET_AFTER = float(os.environ.get("VOXEL_RESET_AFTER", "3.0"))
+    # Detection icons: a few CELL_M cubes vanish when the map is zoomed out, so
+    # below VOXEL_ICON_ZOOM (MapLibre zoom level) and with at most
+    # VOXEL_ICON_MAX voxels, the browser draws one fixed-size icon per group of
+    # voxels instead (voxels closer than VOXEL_ICON_CLUSTER_M metres share an
+    # icon). The sidebar toggle "Icons when zoomed out" switches it per viewer.
+    VOXEL_ICON_ZOOM = float(os.environ.get("VOXEL_ICON_ZOOM", "14"))
+    VOXEL_ICON_MAX = int(os.environ.get("VOXEL_ICON_MAX", "400"))
+    VOXEL_ICON_CLUSTER_M = float(os.environ.get("VOXEL_ICON_CLUSTER_M", "150"))
     # Overlap: draw cubes seen by at least this many cameras (2 = actual
     # overlaps). Counts at/above OVERLAP_MAX_COUNT share the top colour ("4+").
     OVERLAP_MIN_COUNT = int(os.environ.get("OVERLAP_MIN_COUNT", "2"))
@@ -73,6 +81,10 @@ class Config:
     HUB_HTTP_URL = os.environ.get("HUB_HTTP_URL", "http://localhost:8080")
     # Delay between reconnection attempts while the hub is unreachable.
     HUB_RECONNECT_S = float(os.environ.get("HUB_RECONNECT_S", "5"))
+    # Hub scene (id or name) to show at startup instead of "all scenes", e.g.
+    # simu-11. The live voxels are placed in the box of the scene on the map, so
+    # this must be the scene the detector sends. Picking in the UI overrides it.
+    HUB_SCENE = os.environ.get("HUB_SCENE", "")
     # Socket timeout for the MJPEG/snapshot proxy. A live feed sends frames
     # continuously, so this doubles as a stall detector: a stream that goes
     # this long without a byte is dropped and the card says so.

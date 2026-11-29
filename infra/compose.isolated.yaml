@@ -63,6 +63,7 @@ services:
     volumes: !override
       - ./services/skysim/config:/app/config:ro
       - ./services/skysim/scenes:/app/scenes:ro
+      - ./infra/cameras:/data/cameras:ro
       - type: tmpfs
         target: /app/output
 

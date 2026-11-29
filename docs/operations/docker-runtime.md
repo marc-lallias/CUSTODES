@@ -92,6 +92,7 @@ With `infra/compose.isolated.yaml` no host port is published. Reach those servic
 | `consumer` | `./services/hub-consumer/captured` | `/captured` | rw | yes: written frames | tmpfs |
 | `skysim` | `./services/skysim/config` | `/app/config` | rw | config edits apply live | ro |
 | `skysim` | `./services/skysim/scenes` | `/app/scenes` | rw | scene files | ro |
+| `skysim` | `./infra/cameras` | `/data/cameras` | ro | shared scene `skysim-scene.json` | ro |
 | `skysim` | `./services/skysim/output` | `/app/output` | rw | yes: truth log, probe output | tmpfs |
 
 Every bind-mount source exists. Single-file mounts point at files, not directories (checked by `tests/smoke/compose-smoke.sh`).

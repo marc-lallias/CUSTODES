@@ -120,6 +120,10 @@ services:
       # Hub running on the Docker host instead: ws://host.docker.internal:8765 / :8080.
       HUB_WS_URL: ${HUB_WS_URL:-ws://hub:8765}
       HUB_HTTP_URL: ${HUB_HTTP_URL:-http://hub:8080}
+      # Hub scene (id or name) on the map at startup instead of "all scenes". The live
+      # voxels are placed in that scene's box, so use the scene the detector sends,
+      # e.g. HUB_SCENE=simu-11 for the simulation. Empty = all scenes.
+      HUB_SCENE: ${HUB_SCENE:-}
       # HUB_ENABLED: 0      # run the dashboard without the hub
     extra_hosts:
       - "host.docker.internal:host-gateway"   # only used when the hub runs on the host
@@ -194,8 +198,12 @@ services:
       - ./services/skysim/config:/app/config    # sim_config.yaml: image/objects apply live
       - ./services/skysim/scenes:/app/scenes
       - ./services/skysim/output:/app/output    # truth log, probe output
+      - ./infra/cameras:/data/cameras:ro        # the scene it shares with the hub
     environment:
       LOG_LEVEL: INFO
+      # The same file the hub imports at startup, so both see one scene. Its urls name
+      # this service (ws://skysim:600x); skysim itself only uses their ports.
+      SKYSIM_SCENE: ${SKYSIM_SCENE:-/data/cameras/skysim-scene.json}
       # LP_NUM_THREADS: "8"     # CPU threads Mesa uses to render (default: all cores)
     # Health check: the image's own HEALTHCHECK (GET /api/state on 8090).
     restart: unless-stopped

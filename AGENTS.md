@@ -30,6 +30,7 @@ This repository has an **Obsidian-compatible knowledge vault** in `docs/`. It is
 - `docs/contracts/`: APIs, messages, events, WebSocket channels
 - `docs/flows/`: cross-service journeys
 - `docs/operations/`: Docker, local development, testing, safe execution
+- `docs/running/`: one note per way of running the system, with terminal commands
 - `docs/decisions/`: architectural decisions (ADRs)
 - `docs/tasks/`: planned work, investigations, future automation
 - `docs/prompts/`: reusable task prompts

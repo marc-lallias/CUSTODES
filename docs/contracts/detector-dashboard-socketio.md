@@ -36,6 +36,7 @@ Committed `config.yaml` enables `channels: [voxels, info]`; `detections` is opt-
 - `(i, j, k)` index a lattice of cubes of edge `CELL_M` (10.0 m, `services/dashboard/voxel_grid.py`) starting at the scene box's minimum corner, in local metres (x=east, y=north, z=up).
 - The detector re-maps its own `voxel_size` onto the dashboard lattice; its output `cell_m` must equal the dashboard's `CELL_M` (`outputs/dashboard.py` docstring; `VOXEL_CELL_M` env on the dashboard).
 - No scene id is carried: the dashboard shows one scene, so the detector output's `scene` option selects which scene to send.
+- **The dashboard places the keys in the box of the scene currently on its map** (`VoxelStore.set_grid`, called from `py_deck_map.py`). With "all scenes" selected, that is the first hub scene. Both sides must therefore agree on the scene: pick it in the dashboard's scene picker or set `HUB_SCENE` on the dashboard. Observed 2026-11-25: with "all scenes", voxels for `simu-11` were drawn about 19 km west, in `North approach`'s box.
 
 ## Lifecycle
 

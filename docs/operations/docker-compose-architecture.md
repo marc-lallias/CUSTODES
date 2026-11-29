@@ -342,6 +342,7 @@ volumes:
 | `consumer` | `./services/hub-consumer/captured` | `/captured` | rw | **yes**: one JSON per camera + JPEG frames, which grow without bound | git-ignored |
 | `skysim` | `./services/skysim/config` | `/app/config` | rw | config: `sim_config.yaml` (image/objects settings apply live) | tracked |
 | `skysim` | `./services/skysim/scenes` | `/app/scenes` | rw | input: `scene-1.json` | tracked |
+| `skysim` | `./infra/cameras` | `/data/cameras` | `ro` | input: `skysim-scene.json`, the scene shared with the hub (`SKYSIM_SCENE`) | tracked |
 | `skysim` | `./services/skysim/output` | `/app/output` | rw | **yes**: truth log, probe output. The image runs as root, so files are root-owned | git-ignored |
 | `detector-demo` | `./services/detector/config.yaml` (file) | `/app/config.yaml` | `ro` | no | tracked |
 
@@ -418,7 +419,7 @@ What the stack needs from outside the Compose network:
 
 On the host itself, a peer is never `localhost` from inside a container (see [section 5](#5-network-and-service-name-dns)).
 A natively run hub can use the `ws://127.0.0.1:600x` URLs in `services/skysim/scenes/scene-1.json`.
-A hub in the project must use `ws://skysim:600x`, because skysim takes only the **port** from each URL.
+A hub in the project must use `ws://skysim:600x`, because skysim takes only the **port** from each URL. In `compose.yaml` both use `infra/cameras/skysim-scene.json`, which already has those URLs (see [skysim](../services/skysim.md)).
 
 ---
 

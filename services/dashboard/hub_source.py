@@ -408,8 +408,13 @@ class HubImport:
     scene again.
     """
 
-    def __init__(self, http_base: str | None = None):
+    def __init__(self, http_base: str | None = None, preferred: str | None = None):
         self.http_base = http_base
+        # HUB_SCENE: a scene id or name to put on the map by itself, as if picked,
+        # until someone picks in the UI. Without it, the map shows every scene and
+        # the detection grid follows the first one.
+        self.preferred = (preferred or "").strip() or None
+        self.picked_by_user = False
         self.scenes: list[dict[str, Any]] = []
         self.cameras: list[dict[str, Any]] = []
         self.selected: str | None = None      # None = every scene at once
@@ -425,10 +430,16 @@ class HubImport:
         self.updated_at = now
         if self.selected and self.selected not in {s.get("scene_id") for s in self.scenes}:
             self.selected = None              # the chosen scene is gone: show all
+        if self.selected is None and self.preferred and not self.picked_by_user:
+            for scene in self.scenes:
+                if self.preferred in (scene.get("scene_id"), scene.get("name")):
+                    self.selected = scene.get("scene_id")
+                    break
 
-    def select(self, scene_id: str | None) -> None:
+    def select(self, scene_id: str | None, by_user: bool = True) -> None:
         """Choose one scene by id, or ``None`` for all of them."""
         self.selected = scene_id or None
+        self.picked_by_user = self.picked_by_user or by_user
         self.suspended = False                # a hub scene is on the map again
 
     # -- state out ---------------------------------------------------------

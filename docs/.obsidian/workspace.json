@@ -13,15 +13,30 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "contracts/camera-node-protocol.md",
+                "file": "running/simulation.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "camera-node-protocol"
+              "title": "simulation"
+            }
+          },
+          {
+            "id": "5ad0d69efd7c4566",
+            "type": "leaf",
+            "state": {
+              "type": "markdown",
+              "state": {
+                "file": "running/camera-node.md",
+                "mode": "source",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "camera-node"
             }
           }
-        ]
+        ],
+        "currentTab": 1
       }
     ],
     "direction": "vertical"
@@ -99,7 +114,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "contracts/camera-node-protocol.md",
+                "file": "flows/camera-pose-update.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -118,7 +133,7 @@
             "state": {
               "type": "outgoing-link",
               "state": {
-                "file": "contracts/camera-node-protocol.md",
+                "file": "flows/camera-pose-update.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
@@ -161,7 +176,7 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "contracts/camera-node-protocol.md",
+                "file": "flows/camera-pose-update.md",
                 "followCursor": false,
                 "showSearch": false,
                 "searchQuery": ""
@@ -188,43 +203,43 @@
       "bases:Create new base": false
     }
   },
-  "active": "f0d93e5997e3a4c5",
+  "active": "5ad0d69efd7c4566",
   "lastOpenFiles": [
+    "running/camera-node.md",
+    "running/simulation.md",
+    "operations/startup-scenarios.md",
     "services/camera-node.md",
-    "contracts/hub-websocket-api.md",
-    "contracts/dashboard-browser-socketio.md",
-    "architecture/component-map.md.tmp.80348.2513e2a9303e",
-    "operations/docker-commands.md",
-    "operations/docker-commands.md.tmp.80348.bbfbd9bdbb34",
-    "architecture/system-overview.md.tmp.80348.4ceae39287b0",
-    "architecture/sedOnDJ8r",
-    "services/camera-hub.md.tmp.80348.27999790966e",
-    "decisions/README.md.tmp.80348.464780bf1b9b",
-    "services/dashboard.md.tmp.80348.b1df91aedf91",
-    "architecture/sedA0pqdG",
-    "decisions/0001-single-root-compose-project.md",
-    "decisions/0001-single-root-compose-project.md.tmp.80348.a6eccb4ea9fc",
-    "services/README.md.tmp.80348.575c6f33e9b6",
-    "architecture/startup-dependencies.md",
-    "operations/dockerfiles.md",
-    "operations/docker-compose-architecture.md",
-    "architecture/reorganization-report.md",
-    "architecture/target-repository-layout.md",
-    "architecture/service-dependency-map.md",
-    "architecture/repository-inventory.md",
-    "contracts/_contract-template.md",
-    "flows/camera-pose-update.md",
-    "flows/README.md",
-    "architecture/system-overview.md",
-    "architecture/component-map.md",
-    "architecture/interface-inventory.md",
-    "contracts/detector-dashboard-socketio.md",
-    "operations/local-development.md",
-    "architecture/code-copies.md",
-    "contracts/README.md",
+    "contracts/scene-descriptor-json.md",
+    "contracts/camera-frame-envelope.md",
+    "contracts/camera-node-protocol.md",
+    "services/camera-hub.md",
     "00-home.md",
-    "services/detector.md",
-    "flows/hub-scenes-to-dashboard.md",
-    "contracts/dashboard-http-api.md"
+    "contracts/detector-dashboard-socketio.md",
+    "running/simulation.md.tmp.29721.bd444cbe256a",
+    "running/full-stack-mock-cameras.md",
+    "running/detector-demo.md",
+    "flows/live-frame-streaming.md",
+    "running/raspberry-pi.md",
+    "running/raspberry-pi.md.tmp.29721.c2bb2a9218ba",
+    "running/hybrid-native.md",
+    "running/hybrid-native.md.tmp.29721.231021fdd5c5",
+    "running/isolated-copy.md",
+    "running/isolated-copy.md.tmp.29721.9e66474a2e97",
+    "running/development-overlay.md",
+    "running/development-overlay.md.tmp.29721.312a0488c036",
+    "running/detector-demo.md.tmp.29721.d4448471a97e",
+    "running/simulation.md.tmp.29721.a3384fabb340",
+    "running/full-stack-mock-cameras.md.tmp.29721.2bcf81f17dcd",
+    "running/README.md",
+    "running/README.md.tmp.29721.dae037d154d8",
+    "running",
+    "services/dashboard.md",
+    "architecture/component-map.md",
+    "README.md",
+    "contracts/dashboard-browser-socketio.md",
+    "flows/camera-pose-update.md",
+    "contracts/hub-websocket-api.md",
+    "operations/docker-commands.md",
+    "decisions/0001-single-root-compose-project.md"
   ]
 }

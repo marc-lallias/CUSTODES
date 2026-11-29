@@ -15,7 +15,7 @@ contract_id: camera-node-protocol
 ## Transport and discovery
 
 - WebSocket; one server per camera. The node listens on `PORT` (default 8000); skysim on the port of each camera's `url` in the scene (6000–6003 in `services/skysim/scenes/scene-1.json`; skysim uses only the port of each `url`, `services/skysim/skysim/scene.py:_port_of`).
-- Addresses inside the root `compose.yaml` (project `custodes`): the hub reaches the mock nodes as `ws://pi-mock-1:8000` and `ws://pi-mock-2:8000` (host ports 8001, 8002) and skysim (profile `sim`) as `ws://skysim:6000` … `ws://skysim:6003`. `scene-1.json` still lists `ws://127.0.0.1:6000`–`6003`, which only a hub running on the Docker host can use.
+- Addresses inside the root `compose.yaml` (project `custodes`): the hub reaches the mock nodes as `ws://pi-mock-1:8000` and `ws://pi-mock-2:8000` (host ports 8001, 8002) and skysim (profile `sim`) as `ws://skysim:6000` … `ws://skysim:6003`. `scene-1.json` lists `ws://127.0.0.1:6000`–`6003`, which only a hub running on the Docker host can use; in `compose.yaml` skysim and the hub share `infra/cameras/skysim-scene.json`, which lists `ws://skysim:600x`.
 - The hub learns the address from the camera's `url` field (`kind: "remote"`), set via REST, WebSocket `add_camera`, or a descriptor.
 - Authentication: none.
 

@@ -23,20 +23,20 @@ It does **not** own scenes (the hub does) and does not detect anything.
 
 All paths are relative to `services/dashboard/`.
 
-| Part | Files / symbols | Role |
-|---|---|---|
-| App wiring | `app.py` — `create_app()`, `hub_fingerprint()`, `__main__` → `socketio.run(..., allow_unsafe_werkzeug=True)` | HTTP routes, `default_load/` auto-load, `HubClient` start |
-| Config | `config.py` — class `Config` | Every setting comes from an env var (see below) |
-| Real-time | `socket_events.py` — `register_socket_events`, `publish_scene` | Socket.IO handlers (browser and voxel producers) |
-| Hub link | `hub_client.py` — `HubClient` (daemon thread, asyncio, fixed-delay reconnect) | WebSocket client of the hub (`list`, `registry_event`) |
-| Hub import | `hub_source.py` — `HubImport`, `HubSceneSource` | Hub shapes → `JsonSceneSource` |
-| Map state | `dashboard.py`, `models.py`, `py_deck_map.py` | Scene state and LayerSpec building |
-| Voxels | `voxel_store.py` (`VoxelStore`, web-server singleton), `voxel_grid.py` (`CELL_M = 10.0`) | Live detection voxel layer, stale cubes reset after `VOXEL_RESET_AFTER` |
-| Geometry | `frustum_overlap.py`, `scene_source.py` (`DemoSceneSource`), `scene_json_source.py` (`JsonSceneSource`) | Frustums, camera-overlap cubes, scene sources |
-| Extras | `geoserver_client.py`, `realtime.py` (`SpherePusher` demo), `video_library.py` (`VideoLibrary`) | WMS overlay, push demo, per-camera clips |
-| Test producer | `send_voxels.py` | Manual Socket.IO producer of `voxel_update` |
-| Front end | `templates/index.html`, `static/js/dashboard.js`, `static/js/deck_layers.js`, `static/css/dashboard.css` | Browser UI (MapLibre + deck.gl) |
-| Startup data | `default_load/scene.json`, `default_load/cameras.json` | Loaded at startup when present |
+| Part          | Files / symbols                                                                                              | Role                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| App wiring    | `app.py` — `create_app()`, `hub_fingerprint()`, `__main__` → `socketio.run(..., allow_unsafe_werkzeug=True)` | HTTP routes, `default_load/` auto-load, `HubClient` start               |
+| Config        | `config.py` — class `Config`                                                                                 | Every setting comes from an env var (see below)                         |
+| Real-time     | `socket_events.py` — `register_socket_events`, `publish_scene`                                               | Socket.IO handlers (browser and voxel producers)                        |
+| Hub link      | `hub_client.py` — `HubClient` (daemon thread, asyncio, fixed-delay reconnect)                                | WebSocket client of the hub (`list`, `registry_event`)                  |
+| Hub import    | `hub_source.py` — `HubImport`, `HubSceneSource`                                                              | Hub shapes → `JsonSceneSource`                                          |
+| Map state     | `dashboard.py`, `models.py`, `py_deck_map.py`                                                                | Scene state and LayerSpec building                                      |
+| Voxels        | `voxel_store.py` (`VoxelStore`, web-server singleton), `voxel_grid.py` (`CELL_M = 10.0`)                     | Live detection voxel layer, stale cubes reset after `VOXEL_RESET_AFTER` |
+| Geometry      | `frustum_overlap.py`, `scene_source.py` (`DemoSceneSource`), `scene_json_source.py` (`JsonSceneSource`)      | Frustums, camera-overlap cubes, scene sources                           |
+| Extras        | `geoserver_client.py`, `realtime.py` (`SpherePusher` demo), `video_library.py` (`VideoLibrary`)              | WMS overlay, push demo, per-camera clips                                |
+| Test producer | `send_voxels.py`                                                                                             | Manual Socket.IO producer of `voxel_update`                             |
+| Front end     | `templates/index.html`, `static/js/dashboard.js`, `static/js/deck_layers.js`, `static/css/dashboard.css`     | Browser UI (MapLibre + deck.gl)                                         |
+| Startup data  | `default_load/scene.json`, `default_load/cameras.json`                                                       | Loaded at startup when present                                          |
 
 Scene sources, in the order they win (docstring of `app.py`): `default_load/` at startup, then the live hub import (started last, so it replaces the files), then manual picks in the sidebar.
 
@@ -79,6 +79,7 @@ All of them are read in `config.py` (`Config`). The table shows the code default
 | `HUB_WS_URL` | `ws://localhost:8765` | `${HUB_WS_URL:-ws://hub:8765}` | Address of the hub **as seen from the dashboard process** |
 | `HUB_HTTP_URL` | `http://localhost:8080` | `${HUB_HTTP_URL:-http://hub:8080}` | Used for the MJPEG/snapshot proxy |
 | `HUB_RECONNECT_S` | `5` | not set | Minimum 0.5 s (`HubClient.__init__`) |
+| `HUB_SCENE` | empty (all scenes) | `${HUB_SCENE:-}` | Hub scene id or name put on the map at startup, as if picked, until someone picks in the UI (`HubImport.preferred`, `hub_source.py`). The live voxels are placed in the box of the scene on the map, so it must be the scene the detector sends. Added 2026-11-25 |
 | `HUB_STREAM_TIMEOUT_S` | `20` | not set | Proxy socket timeout, doubles as stall detector |
 | `VIDEO_FOLDER` | `video_source` (relative to the current directory, `video_library.py` uses `os.path.abspath`) | `/app/videos` | See "Volumes" |
 | `GEOSERVER_WMS_URL` | `https://ahocevar.com/geoserver/wms` | not set | Public demo GeoServer, used by the browser |
@@ -87,6 +88,7 @@ All of them are read in `config.py` (`Config`). The table shows the code default
 | `SPHERE_HZ` | `10` | not set | `SpherePusher` demo rate |
 | `VOXEL_CELL_M` | `10.0` | not set | Must match the detector output's `cell_m` |
 | `VOXEL_RESET_AFTER` | `3.0` | not set | 0 = keep voxels |
+| `VOXEL_ICON_ZOOM` / `VOXEL_ICON_MAX` / `VOXEL_ICON_CLUSTER_M` | `14` / `400` / `150` | not set | Detection icons (added 2026-11-25): below this MapLibre zoom and with at most this many voxels, the browser draws one fixed-size icon per group of voxels closer than `VOXEL_ICON_CLUSTER_M` metres, with the voxel count. Sent to the browser as `config.voxelIcons`; the sidebar toggle "Icons when zoomed out" switches it per viewer (localStorage). Client-side only: `voxelIconSpecs`/`clusterVoxels` in `static/js/dashboard.js` |
 | `OVERLAP_MIN_COUNT` / `OVERLAP_MAX_COUNT` / `OVERLAP_MAX_CUBES` | `2` / `4` / `60000` | not set | |
 | `CAMERA_DOME_M` | `18` | not set | |
 | `PYTHONDONTWRITEBYTECODE` | — | `1` in `compose.dev.yaml` only | No root-owned `__pycache__` in the mounted tree |
@@ -166,6 +168,7 @@ HUB_ENABLED=0 python app.py                     # without the hub
   - `compose.dev.yaml` in isolation: the source mount is visible live and `GET /` returns 200.
   - Native run from `services/dashboard/` with `HUB_ENABLED=0`: `GET /` 200, and `default_load/` was auto-loaded.
   - `services/camera-hub/tests/test_dashboard.sh` tests the **hub's** console, not this service.
+- **Unit test** `tests/test_hub_scene.py` (offline, `HUB_SCENE` selection): 4/4 passed on 2026-11-25 in the `custo-web` image. Run `python3 services/dashboard/tests/test_hub_scene.py`.
 - **Manual scripts** (not run in this pass): `test/manual_push_test.py` (sphere push, needs a running dashboard) and `test/hub_import_test.py` (needs a running hub, default `ws://localhost:8765`). The usage text of `manual_push_test.py` says `tests/manual_push_test.py`, but the folder is `test/`.
 - Consumers that may break when this service changes: `static/js/dashboard.js`, `static/js/deck_layers.js`, the detector's `detector/outputs/dashboard.py`, and the detector's stand-in `tools/mock_dashboard.py`.
 
@@ -179,6 +182,7 @@ HUB_ENABLED=0 python app.py                     # without the hub
 | `docker compose up` (without `--build`) runs old behaviour | The local `custo-web:latest` image dates from 2026-07-05, before the current dashboard code | `docker compose up -d --build dashboard` |
 | Native run shows no video clips | Clips still at `dashboard_service/service/video_source/` | See "Volumes and bind mounts" |
 | `Conflict ... container name "/custo-web"` | Another `custo-web` container exists, for example from the old `dashboard_service` compose project (none existed on 2026-11-01, `docker ps -a`) | Remove it only with the owner's approval, then start from the root `compose.yaml` |
+| Voxels arrive (count in the Detections panel) but appear far from the cameras | The map shows "all scenes" (or another scene), and the voxel `i,j,k` keys are placed in the box of the scene on the map (the first one when all are shown) | Pick the detector's scene in the scene picker, or start with `HUB_SCENE=<scene name>` |
 | Detector `info` / `detections` messages have no effect | No handler (see limitations) | Not fixable by configuration |
 
 ## Known limitations

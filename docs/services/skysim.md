@@ -101,10 +101,13 @@ A different scene with other ports needs matching changes to `ports:` in `compos
 
 - In the root project, skysim is on `custodes_default`. A hub **in the same project** reaches it as **`ws://skysim:6000` … `ws://skysim:6003`**. The smoke test verified this: `hello` with `role camera_node` from `ws://skysim:6000`, and a remote camera added to the hub over REST with `ws://skysim:6000` delivered frames (`ts_source sensor_corrected`).
 - **The problem:** `scenes/scene-1.json` still lists the camera URLs as `ws://127.0.0.1:6000` … `6003`. skysim only takes the **port** from them, so it serves correctly either way. A hub *container* that uses these URLs, however, connects to its own loopback and never reaches skysim (the camera stays "reconnecting", see [Camera hub](camera-hub.md)). Only a hub running **natively on the host** can use `ws://127.0.0.1:600x`, through the published ports.
-- **Options. None was applied; changing scene data is the owner's decision:**
+- **Applied (2026-11-25): one shared scene file.** `infra/cameras/skysim-scene.json` is `scene-1.json` with its camera URLs set to `ws://skysim:6000` … `6003` (plus a `_comment`). In `compose.yaml`, skysim mounts `./infra/cameras` read-only at `/data/cameras` and reads that file through `SKYSIM_SCENE` (default `/data/cameras/skysim-scene.json`). The hub imports the same file from its own `/data/cameras` at startup, so both run the same scene with no manual step. See [Scene descriptor JSON](../contracts/scene-descriptor-json.md) for the import rules (import once per file name, `scene_id` collision guard).
+  - Verified on 2026-11-25 outside Compose: `SceneStore.import_descriptors` in the hub image imported `simu-11` with NE/NW/SE/SW at `ws://skysim:600x` and their gps/azimuth/elevation/fov; `load_scene` in the skysim image served the same four cameras on ports 6000-6003. The full stack was **not** started.
+  - `services/skysim/scenes/scene-1.json` is unchanged and remains the image default and the scene for a native run (`ws://127.0.0.1:600x` for a hub on the host).
+- **Other ways to register skysim cameras by hand (still valid):**
   1. Add the cameras to the hub as remote cameras with `ws://skysim:600x`: `POST /api/scenes/<scene_id>/cameras` with `"kind": "remote"` ([Hub REST API](../contracts/hub-rest-api.md)). Verified by `tests/smoke/compose-smoke.sh`.
   2. Change an existing hub camera's URL: `PATCH /api/cameras/<camera_id>` with `{"url": "ws://skysim:6000"}`. `store.update_camera` restarts the source when the URL changes. Read from code, not run.
-  3. Use `ws://skysim:600x` in the scene file. skysim would still work because it only reads the port, but a hub on the host could then no longer use those URLs.
+  3. Use `ws://skysim:600x` in the scene file. This is what `infra/cameras/skysim-scene.json` does (see above); a hub on the host cannot use those URLs.
   4. Run the hub natively on the host and keep `ws://127.0.0.1:600x`.
 - The old setup ran skysim in its own project/network. How the old hub container reached it is Unknown.
 
@@ -114,6 +117,7 @@ A different scene with other ports needs matching changes to `ports:` in `compos
 |---|---|---|---|
 | `./services/skysim/config` → `/app/config` | read-write | read-only | `sim_config.yaml`, hot reload |
 | `./services/skysim/scenes` → `/app/scenes` | read-write | read-only | Scene files |
+| `./infra/cameras` → `/data/cameras` | read-only | read-only | The scene shared with the hub (`skysim-scene.json`, selected by `SKYSIM_SCENE`) |
 | `./services/skysim/output` → `/app/output` | read-write | tmpfs | Truth log, probe output (stateful, git-ignored: `.gitignore` `services/skysim/output/`; excluded from the image by `.dockerignore`) |
 
 The container runs as root, so files it writes to `output/` are root-owned (the folder itself is owned by root).
@@ -172,7 +176,7 @@ python -m skysim --config config/sim_config.yaml
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Hub shows skysim cameras "reconnecting" | Hub container uses `ws://127.0.0.1:600x` from the scene | Use `ws://skysim:600x` (see "Network and DNS") |
+| Hub shows skysim cameras "reconnecting" | Hub container uses `ws://127.0.0.1:600x` from the scene | Use `ws://skysim:600x`, e.g. the shared `infra/cameras/skysim-scene.json` (see "Network and DNS") |
 | `Conflict ... container name "/skysim"` / port 6000 or 8090 in use | The old `skysim` container (project `skysim`) is still running | Replace it with the owner's approval (see below) |
 | Container `starting` for ~90 s | Health check start period, VTK/EGL initialisation | Wait. `docker compose --profile sim logs skysim` |
 | Low fps per camera | CPU rendering (llvmpipe) | More cores, fewer objects / cameras, lower `cameras.fps`. `LP_NUM_THREADS` only limits threads |
@@ -191,7 +195,8 @@ python -m skysim --config config/sim_config.yaml
 
 ## Known limitations
 
-- The scene camera URLs (`ws://127.0.0.1:600x`) do not fit a containerised hub (see above).
+- `scenes/scene-1.json` camera URLs (`ws://127.0.0.1:600x`) do not fit a containerised hub; in Compose skysim uses the shared `infra/cameras/skysim-scene.json` instead (see above).
+- Editing the shared scene after the hub has imported it updates skysim (on restart) but not the hub: the hub imports each file name once.
 - Host ports are fixed to 6000-6003 in `compose.yaml`. A scene with more cameras or other ports needs a compose change.
 - It is CPU-heavy, and the image is large.
 - The scene file has the shape of the hub's `GET /api/scenes/<id>/export` (`Scene.to_dict`): the top-level keys match and cameras are a uid-keyed object. Whether `scene-1.json` was literally downloaded from that route cannot be proven from the repo.

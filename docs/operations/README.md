@@ -13,7 +13,7 @@ Since 2026-11-01 the application runs as one root Compose project (`compose.yaml
 - [Docker and runtime inventory](docker-runtime.md): Compose files, services, Dockerfiles, ports, volumes and persistence, the hub-state volume identity, data left at old paths, and the history of the per-folder layout
 - [Docker Compose architecture](docker-compose-architecture.md): how `compose.yaml` and its overlays are structured
 - [Dockerfiles](dockerfiles.md): each image in detail
-- [Startup scenarios](startup-scenarios.md): which stack to start for which goal (full stack, simulator, Pi, hybrid native/Docker, detector demo)
+- [Running CUSTODES](../running/README.md): which stack to start for which goal, one note per scenario with terminal commands (full stack, simulation, detector demo, dev overlay, isolated copy, hybrid native/Docker, Pi). [Startup scenarios](startup-scenarios.md) points there
 - [Docker commands](docker-commands.md): command reference
 - [Docker development](docker-development.md): dev overlay and rebuild loop
 - Related architecture note: [Startup dependencies](../architecture/startup-dependencies.md)

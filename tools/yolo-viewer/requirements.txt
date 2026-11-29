@@ -1,5 +1,12 @@
 # requirements.txt for yolo_ws_viewer.py
 # pip install -r requirements.txt
+#
+# Exactly the third-party packages the script imports. ultralytics also pulls in
+# torch/torchvision, which it needs to run the default .pt model (yolo11n.pt).
+# The default torch wheel on Linux bundles CUDA (~2.7 GB of nvidia-* packages).
+# CPU only? Install torch first from the CPU index, then this file:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
 
 ultralytics>=8.3.0
 opencv-python>=4.8.0
@@ -7,11 +14,5 @@ numpy>=1.23.0
 websockets>=12.0
 flask>=3.0.0
 
-# Needed because the default model is an .onnx file
-# (ultralytics YOLO("*.onnx") uses ONNX Runtime)
-onnx>=1.16.0
-onnxruntime>=1.18.0
-
-# GPU instead of CPU:
-#   pip uninstall onnxruntime
-#   pip install onnxruntime-gpu
+# Only for an .onnx model (--model something.onnx): pip install onnx onnxruntime
+# (onnxruntime-gpu for the GPU)

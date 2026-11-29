@@ -123,7 +123,7 @@ Read by `app.py:Settings` and `start_xvfb_if_needed`, and by module-level code i
 
 | Mount | Target | Mode | Stateful | Notes |
 |---|---|---|---|---|
-| `./infra/cameras` (bind) | `/data/cameras` | `ro` | no | `cameras.json` + `source_mp4/camera_0..3.mp4` (about 40 MB each) |
+| `./infra/cameras` (bind) | `/data/cameras` | `ro` | no | `cameras.json` + `skysim-scene.json` (the scene shared with [skysim](skysim.md): four remote cameras at `ws://skysim:6000`–`6003`, imported at startup like any descriptor) + `source_mp4/camera_0..3.mp4` (about 40 MB each) |
 | `hub-state` (named volume) | `/data/state` | rw | **yes** | `scenes.json`, `map/` tile cache and rasters |
 | `./research/detection_service/src` (bind) | `/app/src` | `ro` | no | **commented out** in `compose.yaml` and `compose.dev.yaml`; makes the renderer use the project's own `Scene`/`Camera` classes (`services/camera-hub/README.md`, "Using your own project code") |
 

@@ -47,12 +47,12 @@ The hub's `hello` and `set` change the shared grabber's `fps`/`quality`, so the 
 
 ## Protocols and contracts
 
-| Direction | Other service | Contract | Evidence |
-|---|---|---|---|
-| In (server) | [Camera hub](camera-hub.md) `RemoteFrameSource` | [Camera node protocol](../contracts/camera-node-protocol.md) | `pi_camera_node.py:serve` |
-| Out (frames) | Hub | [Camera frame envelope](../contracts/camera-frame-envelope.md) (node side: `ts_source: "sensor"`; the hub re-stamps as `sensor_corrected`) | `pi_camera_node.py:pack_frame`, `Grabber._loop` |
-| In (server) | YOLO viewer dev tool | same protocol | `tools/yolo-viewer/yolo_ws_viewer.py` |
-| In (file) | Operator | pose JSON (`gps_camera_position`, `azimuth`, `elevation`, `fov_degrees`, `width`, `height`, `distance`) | `Grabber.config`, `pose_mock_*.json` |
+| Direction    | Other service                                   | Contract                                                                                                                                   | Evidence                                        |
+| ------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| In (server)  | [Camera hub](camera-hub.md) `RemoteFrameSource` | [Camera node protocol](../contracts/camera-node-protocol.md)                                                                               | `pi_camera_node.py:serve`                       |
+| Out (frames) | Hub                                             | [Camera frame envelope](../contracts/camera-frame-envelope.md) (node side: `ts_source: "sensor"`; the hub re-stamps as `sensor_corrected`) | `pi_camera_node.py:pack_frame`, `Grabber._loop` |
+| In (server)  | YOLO viewer dev tool                            | same protocol                                                                                                                              | `tools/yolo-viewer/yolo_ws_viewer.py`           |
+| In (file)    | Operator                                        | pose JSON (`gps_camera_position`, `azimuth`, `elevation`, `fov_degrees`, `width`, `height`, `distance`)                                    | `Grabber.config`, `pose_mock_*.json`            |
 
 ## Environment variables and flags
 

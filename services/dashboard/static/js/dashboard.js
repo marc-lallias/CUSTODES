@@ -84,6 +84,7 @@ function initMap(view, center) {
     applyEnvironmentFromControls();
     redraw();
   });
+  map.on("zoom", onZoomForVoxelIcons);
 }
 
 /* ----------------------------- Layer drawing ---------------------------- */
@@ -113,6 +114,14 @@ function redraw() {
   for (const spec of baseSpecs) byId.set(spec.id, spec);
   for (const spec of dynamicSpecs.values()) byId.set(spec.id, spec);
 
+  // Zoomed out with only a few detection voxels: draw icons instead of cubes.
+  const voxels = byId.get("voxels");
+  voxelIconsShown = !!voxels && voxelIconsWanted(voxels);
+  if (voxelIconsShown) {
+    byId.delete("voxels");
+    for (const spec of voxelIconSpecs(voxels)) byId.set(spec.id, spec);
+  }
+
   const layers = [];
   for (const [id, spec] of byId) {
     const cached = layerCache.get(id);
@@ -134,6 +143,145 @@ function redraw() {
   overlay.setProps({ layers });
 }
 
+/* ---------------------- Detection icons (zoomed out) --------------------
+   A detection is a handful of 10 m cubes: at city zoom they are sub-pixel and
+   simply vanish. Below a zoom level, and while there are few of them, the
+   cubes are grouped (voxels closer than clusterM share a group) and each group
+   is drawn as one fixed-size icon with its voxel count. Purely client-side:
+   the server keeps sending the same cube layer, and zooming back in shows it.
+   Settings: appConfig.voxelIcons (VOXEL_ICON_* in config.py); the sidebar
+   toggle switches it for this viewer and is remembered in localStorage. */
+const VOXEL_ICON_DEFAULTS = { maxZoom: 14, maxVoxels: 400, clusterM: 150 };
+const VOXEL_ICON_STORE_KEY = "custodes.voxelIcons";
+let voxelIconsOn = true;        // the sidebar toggle
+let voxelIconsShown = false;    // what the last redraw actually drew
+let voxelIconMemo = { src: null, specs: [] };
+
+// A target reticle, white on transparent: deck.gl tints it (mask) per group.
+const VOXEL_ICON = {
+  url:
+    "data:image/svg+xml;charset=utf-8," +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">' +
+        '<circle cx="32" cy="32" r="22" fill="none" stroke="#fff" stroke-width="6"/>' +
+        '<circle cx="32" cy="32" r="8" fill="#fff"/>' +
+        '<path d="M32 2v12M32 50v12M2 32h12M50 32h12" stroke="#fff" stroke-width="6" stroke-linecap="round"/>' +
+        "</svg>"
+    ),
+  width: 64,
+  height: 64,
+  anchorY: 32,
+  mask: true,
+};
+
+function voxelIconSettings() {
+  return { ...VOXEL_ICON_DEFAULTS, ...(appConfig?.voxelIcons || {}) };
+}
+
+function voxelIconsWanted(spec) {
+  if (!voxelIconsOn || !map) return false;
+  const n = (spec.data || []).length;
+  const s = voxelIconSettings();
+  return n > 0 && n <= s.maxVoxels && map.getZoom() < s.maxZoom;
+}
+
+/** Group cube records ({position:[lng,lat,base], elevation, value, color}). */
+function clusterVoxels(data, clusterM) {
+  const lat0 = data[0].position[1];
+  const mPerLng = 111320 * Math.cos((lat0 * Math.PI) / 180);
+  const mPerLat = 110540;
+  const groups = [];
+  for (const d of data) {
+    const [lng, lat, base] = d.position;
+    const x = lng * mPerLng;
+    const y = lat * mPerLat;
+    const z = base + (d.elevation || 0) / 2;          // cube centre height
+    let g = null;
+    for (const c of groups) {
+      if (Math.hypot(c.x - x, c.y - y, c.z - z) <= clusterM) { g = c; break; }
+    }
+    if (!g) {
+      g = { x, y, z, sx: 0, sy: 0, sz: 0, n: 0, best: d };
+      groups.push(g);
+    }
+    g.sx += x; g.sy += y; g.sz += z; g.n += 1;
+    g.x = g.sx / g.n; g.y = g.sy / g.n; g.z = g.sz / g.n;  // running centroid
+    if ((d.value ?? 0) > (g.best.value ?? 0)) g.best = d;
+  }
+  return groups.map((g) => ({
+    position: [g.x / mPerLng, g.y / mPerLat, g.z],
+    count: g.n,
+    value: g.best.value ?? 0,
+    color: [...(g.best.color || [240, 70, 60]).slice(0, 3), 255],
+  }));
+}
+
+/** The icon + count layers for one cube spec; memoised so an unchanged push
+    hands deck.gl the same spec objects (and so the same layer instances). */
+function voxelIconSpecs(spec) {
+  if (voxelIconMemo.src === spec) return voxelIconMemo.specs;
+  const groups = clusterVoxels(spec.data, voxelIconSettings().clusterM);
+  const specs = [
+    {
+      id: "voxels-icons",
+      deck_type: "IconLayer",
+      data: groups,
+      props: {
+        getIcon: () => VOXEL_ICON,
+        getSize: 34,
+        sizeUnits: "pixels",
+        billboard: true,
+        pickable: true,
+      },
+    },
+    {
+      id: "voxels-icons-count",
+      deck_type: "TextLayer",
+      data: groups.filter((g) => g.count > 1).map((g) => ({
+        position: g.position, text: g.count, color: [255, 255, 255],
+      })),
+      props: {
+        getSize: 13,
+        sizeUnits: "pixels",
+        getPixelOffset: [20, -20],
+        getTextAnchor: "start",
+        fontWeight: 700,
+        outlineWidth: 3,
+        outlineColor: [0, 0, 0, 255],
+        fontSettings: { sdf: true },
+        billboard: true,
+      },
+    },
+  ];
+  voxelIconMemo = { src: spec, specs };
+  return specs;
+}
+
+function setVoxelIcons(on) {
+  voxelIconsOn = !!on;
+  try { localStorage.setItem(VOXEL_ICON_STORE_KEY, voxelIconsOn ? "1" : "0"); } catch (_) {}
+  if (mapReady) redraw();
+}
+
+function loadVoxelIconsPref() {
+  try {
+    const v = localStorage.getItem(VOXEL_ICON_STORE_KEY);
+    if (v !== null) voxelIconsOn = v === "1";
+  } catch (_) {}
+  const box = document.querySelector('[data-view="voxel-icons"]');
+  if (box) box.checked = voxelIconsOn;
+}
+
+// Redraw only when zooming crosses the threshold, not on every zoom frame.
+function onZoomForVoxelIcons() {
+  const voxels = dynamicSpecs.get("voxels") || baseSpecs.find((s) => s.id === "voxels");
+  if (!voxels) return;
+  if (voxelIconsWanted(voxels) !== voxelIconsShown) {
+    redraw();
+    renderVoxelsLegend({ count: (voxels.data || []).length, cell_m: voxelCellM });
+  }
+}
+
 /* -------------------------- Picking (hover/click) ----------------------- */
 function describeHover({ object, layer }) {
   if (!object || !layer) return null;
@@ -146,6 +294,13 @@ function describeHover({ object, layer }) {
   if (layer.id === "voxels") {
     return { text: `value ${(object.value ?? 0).toFixed(2)}` };
   }
+  if (layer.id === "voxels-icons") {
+    const n = object.count || 1;
+    return {
+      text: `detection: ${n} voxel${n === 1 ? "" : "s"}, max value ${(object.value ?? 0).toFixed(2)}` +
+        ` · ${Math.round(object.position[2])} m\nclick to zoom in`,
+    };
+  }
   if (layer.id === "cameras" || layer.id === "cameras-dome") {
     return { text: `${object.name} — click to focus` };
   }
@@ -156,6 +311,14 @@ function handleDeckClick({ object, layer }) {
   if (!object || !layer) return;
   if (layer.id === "cameras" || layer.id === "cameras-dome") {
     focusCamera(object.id);
+  }
+  if (layer.id === "voxels-icons") {
+    // Zoom just past the threshold, where the cubes come back.
+    map.flyTo({
+      center: [object.position[0], object.position[1]],
+      zoom: Math.max(map.getZoom(), voxelIconSettings().maxZoom + 1),
+      essential: true,
+    });
   }
 }
 
@@ -363,7 +526,8 @@ function renderVoxelsLegend(meta) {
   if (note && meta && typeof meta.count === "number") {
     const cell = meta.cell_m >= 1 ? Math.round(meta.cell_m) : meta.cell_m;
     note.textContent = meta.count
-      ? `${meta.count.toLocaleString()} voxels · ${cell} m cubes`
+      ? `${meta.count.toLocaleString()} voxels · ${cell} m cubes` +
+        (voxelIconsShown ? " · shown as icons, zoom in for cubes" : "")
       : `no voxels · ${cell} m cubes`;
   }
 }
@@ -977,6 +1141,7 @@ function initControls() {
     checkbox.addEventListener("change", () => {
       if (checkbox.dataset.view === "terrain") setTerrain(checkbox.checked);
       if (checkbox.dataset.view === "geoserver") setGeoserver(checkbox.checked);
+      if (checkbox.dataset.view === "voxel-icons") setVoxelIcons(checkbox.checked);
     });
   });
 
@@ -1235,6 +1400,7 @@ function initSocket() {
 /* -------------------------------- Boot ---------------------------------- */
 window.addEventListener("DOMContentLoaded", () => {
   setStatus(null, "connecting…");
+  loadVoxelIconsPref();
   initControls();
   initSocket();
 });

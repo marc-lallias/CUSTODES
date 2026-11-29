@@ -83,7 +83,7 @@ Costs and obligations:
 - **Image tags are shared** with the old deployment, so a root build retags them. Use the isolated overlay for trial builds.
 - **Fixed container names** mean one copy per host unless you use the isolated overlay. This is intentional.
 - **Native peers need explicit URLs.** A hub or dashboard running on the host needs `HUB_URL=ws://host.docker.internal:8765` etc. and `--no-deps`.
-- **skysim scene URLs.** `services/skysim/scenes/scene-1.json` still lists `ws://127.0.0.1:600x`. A hub inside the project must register skysim cameras as `ws://skysim:600x`.
+- **skysim scene URLs.** `services/skysim/scenes/scene-1.json` still lists `ws://127.0.0.1:600x`. A hub inside the project must register skysim cameras as `ws://skysim:600x`. Since 2026-11-25 the shared `infra/cameras/skysim-scene.json` does this (see [skysim](../services/skysim.md)).
 - **Testing:** the smoke test is the regression check for this decision. Real host-port runs with the real volume were not verified.
 
 ## Sources

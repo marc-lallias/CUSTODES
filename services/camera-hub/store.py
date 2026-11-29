@@ -425,6 +425,13 @@ class SceneStore:
                     raise ValueError("not a scene descriptor")
                 data = {k: v for k, v in data.items() if not k.startswith("_")}
                 declared = data.pop("cameras", None)
+                if isinstance(declared, dict):
+                    # A scene saved by /api/scenes/<id>/export (and read as-is by
+                    # skysim) keys its cameras by uid; take them in uid order.
+                    declared = [declared[k] for k in sorted(declared)]
+                if data.get("scene_id") in self.scenes:
+                    # Never let a file replace a scene that is already here.
+                    data.pop("scene_id")
                 scene = self.create_scene({**data, "name": data.get("name") or camera_id})
 
                 self.imported[path.name] = {
