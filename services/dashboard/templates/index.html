@@ -145,13 +145,20 @@
       </section>
 
       <!-- Environment: client-only MapLibre settings (no server round-trip).
-           Terrain adds hills/mountains; GeoServer overlays WMS imagery. -->
+           Terrain adds hills/mountains; Satellite swaps the dark ground for
+           aerial imagery; GeoServer overlays WMS imagery. -->
       <section class="panel">
         <h2 class="panel__title">Environment</h2>
 
         <label class="toggle view-terrain">
           <input type="checkbox" data-view="terrain" checked />
           <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Terrain</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
+
+        <label class="toggle view-satellite">
+          <input type="checkbox" data-view="satellite" />
+          <span class="toggle__meta"><span class="dot"></span><span class="toggle__label">Satellite ground</span></span>
           <span class="switch" aria-hidden="true"></span>
         </label>
 

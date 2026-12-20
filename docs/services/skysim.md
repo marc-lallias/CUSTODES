@@ -69,7 +69,7 @@ Flow: [Live frame streaming](../flows/live-frame-streaming.md) (skysim stands in
 |---|---|---|
 | top level | `scene: ../scenes/scene-1.json`, `seed: 42` | restart |
 | `network` | `bind_host: 0.0.0.0`, `viewer_port: 8090`, `ws_compression: false` | restart |
-| `cameras` | `fps: 15`, `jpeg_quality: 80`, `format: jpeg`, `hub_can_override: false`, `synchronized: true`, pose errors, `overrides` | restart |
+| `cameras` | `fps: 5` (was 15 until 2026-12-20: the detector only uses ~4-5 frames/s per camera, see below), `jpeg_quality: 80`, `format: jpeg`, `hub_can_override: false`, `synchronized: true`, pose errors, `overrides` | restart |
 | `objects` | `count: 3`, `shape: drone`, `size_m`, `speed_mps`, `trajectory`, `zone`, `custom` | **live** |
 | `image` | `noise_sigma`, `blur_sigma_px`, `min_mesh_px`, … | **live** |
 | `world`, `viewer` | ground, sky grid, landmarks / viewer fps and size | restart |
@@ -82,7 +82,7 @@ Environment variables:
 | Variable | Default | Set by | Notes |
 |---|---|---|---|
 | `LOG_LEVEL` | `INFO` | `compose.yaml` `INFO`; `compose.dev.yaml` `DEBUG` | Default of `--log-level` |
-| `LP_NUM_THREADS` | all cores | commented in `compose.yaml` (`# LP_NUM_THREADS: "8"`) | Read by Mesa llvmpipe, not by skysim's Python code |
+| `LP_NUM_THREADS` | all cores | `${LP_NUM_THREADS:-4}` in `compose.yaml` (since 2026-12-20) | Read by Mesa llvmpipe, not by skysim's Python code |
 | `VTK_DEFAULT_OPENGL_WINDOW` | `vtkEGLRenderWindow` | Dockerfile `ENV`; `__main__.py` `os.environ.setdefault` | Headless EGL rendering |
 | `SKYSIM_CONFIG` / `SKYSIM_SCENE` | `config/sim_config.yaml` / unset | not set in compose | CLI defaults (`main()`) |
 
@@ -124,8 +124,9 @@ The container runs as root, so files it writes to `output/` are root-owned (the 
 
 ## External hardware and software
 
-- **No GPU and no display needed.** Rendering runs on the CPU through Mesa **llvmpipe** via **EGL** (Dockerfile comment, README "Performance"). Mesa uses all cores; `LP_NUM_THREADS` limits it.
+- **No GPU and no display needed.** Rendering runs on the CPU through Mesa **llvmpipe** via **EGL** (Dockerfile comment, README "Performance"). Mesa uses all cores; `LP_NUM_THREADS` limits it (4 in `compose.yaml`).
 - CPU cost is significant. The README reports 3.75-5 fps per camera (of 15) in a 1-CPU sandbox with a hub on all four cameras. Frames are dropped on the time grid, never stamped late.
+- Measured 2026-12-20 on a 16-core host (simu-11, 4 cameras, hub + detector + dashboard running): all cores and `fps: 15` used ~5.9 cores and delivered 7-9 fps per camera; `LP_NUM_THREADS=6` ~4.5 cores for 5.5-7 fps; `LP_NUM_THREADS=4` with `fps: 5` ~3.3 cores for the full 5 fps, no drops. The detector consumed ~4-5 frames/s per camera in every case, so frames above that were skipped by the detector anyway. Source: `docker stats` and the detector's per-camera `used`/`dropped` counters.
 - Optional NVIDIA GPU: the README says that running the container with the NVIDIA runtime lets VTK's EGL window use the GPU. Not configured in `compose.yaml` and not verified.
 - The image is large: 1.48 GB (`ubuntu:24.04` + VTK).
 

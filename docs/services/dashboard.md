@@ -85,6 +85,7 @@ All of them are read in `config.py` (`Config`). The table shows the code default
 | `GEOSERVER_WMS_URL` | `https://ahocevar.com/geoserver/wms` | not set | Public demo GeoServer, used by the browser |
 | `GEOSERVER_WMS_LAYERS` | `topp:states` | not set | |
 | `TERRAIN_DEM_URL` | `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` | not set | AWS terrarium DEM, used by the browser |
+| `SATELLITE_TILE_URL` / `SATELLITE_ATTRIBUTION` | Esri World Imagery `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}` / Esri credit | not set | XYZ raster tiles for the sidebar toggle **Satellite ground** (Environment panel, off by default; added 2026-12-20). Sent to the browser as `config.satellite`; drawn by `setSatellite` in `static/js/dashboard.js` under the hillshade, the GeoServer overlay and the base map's labels |
 | `SPHERE_HZ` | `10` | not set | `SpherePusher` demo rate |
 | `VOXEL_CELL_M` | `10.0` | not set | Must match the detector output's `cell_m` |
 | `VOXEL_RESET_AFTER` | `3.0` | not set | 0 = keep voxels |
@@ -129,7 +130,7 @@ No named volume, no persistent state. The isolated overlay (`infra/compose.isola
 
 - **No special hardware.**
 - **Browser CDNs** (`templates/index.html`): `https://unpkg.com/maplibre-gl@4.7.1` (JS + CSS), `https://unpkg.com/deck.gl@9.0.38/dist.min.js`, `https://cdn.socket.io/4.7.5/socket.io.min.js`, Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`). The **browser** needs internet access to them; without it the page does not render the map. Unverified offline.
-- **Public data services used by the browser** (defaults in `config.py`): GeoServer WMS `https://ahocevar.com/geoserver/wms` (layer `topp:states`) and AWS terrarium DEM tiles `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/...`. Override them with `GEOSERVER_WMS_URL`, `GEOSERVER_WMS_LAYERS` and `TERRAIN_DEM_URL`.
+- **Public data services used by the browser** (defaults in `config.py`): GeoServer WMS `https://ahocevar.com/geoserver/wms` (layer `topp:states`) AWS terrarium DEM tiles `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/...` and Esri World Imagery satellite tiles `https://server.arcgisonline.com/...`. Override them with `GEOSERVER_WMS_URL`, `GEOSERVER_WMS_LAYERS`, `TERRAIN_DEM_URL` and `SATELLITE_TILE_URL`.
 
 ## Docker build
 

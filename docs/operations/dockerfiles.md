@@ -239,7 +239,7 @@ No `USER`: it runs as root.
 
 - `./services/skysim/config:/app/config`. The compose comment says `sim_config.yaml` "image/objects apply live". `watch_config` in `__main__.py` notes: "everything else needs a restart".
 - `./services/skysim/scenes:/app/scenes` and `./services/skysim/output:/app/output`. The output folder is git-ignored and root-owned on the host. The isolated overlay mounts config and scenes read-only and the output as tmpfs.
-- Ports `6000-6003` and `8090`, and `LOG_LEVEL=INFO`. `LP_NUM_THREADS` ("CPU threads Mesa uses to render") is commented out in `compose.yaml`.
+- Ports `6000-6003` and `8090`, and `LOG_LEVEL=INFO`. `LP_NUM_THREADS` ("CPU threads Mesa uses to render") is set to `${LP_NUM_THREADS:-4}` in `compose.yaml`.
 - Rendering is CPU-only through Mesa llvmpipe over EGL. No display and no GPU device are needed (Dockerfile comment).
 
 **Build alone:** `docker build -t skysim:latest services/skysim`, or `docker compose --profile sim build skysim`.

@@ -2,7 +2,8 @@
    dashboard.js
    Owns the browser side:
      - MapLibre base map + deck.gl overlay
-     - terrain (hills/mountains) and GeoServer WMS imagery (client-only toggles)
+     - terrain (hills/mountains), satellite ground and GeoServer WMS imagery
+       (client-only toggles)
      - Socket.IO: layer toggles (client -> server) and live pushes (server ->
        client), kept in separate layer buckets so one never clobbers the other
      - the camera list: click to focus, play a clip pinned to the camera
@@ -13,6 +14,8 @@
 
 const CARTO_DARK = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 const CENTER_FALLBACK = { longitude: -122.4194, latitude: 37.7749 };
+const DEFAULT_SATELLITE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 const DEFAULT_DEM_URL =
   "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 
@@ -398,6 +401,44 @@ function setTerrain(on) {
   //   z = ground + heightAboveGround;
 }
 
+/* ------------------------- Satellite ground ----------------------------- */
+/* Aerial imagery drawn over the dark base map's ground but under its labels
+   and roads-as-symbols, the hillshade and the GeoServer overlay, so relief
+   shading and place names stay readable. Drapes onto the terrain when on. */
+function setSatellite(on) {
+  const SRC = "satellite";
+  const LYR = "satellite-layer";
+  const cfg = appConfig?.satellite || {};
+
+  if (on) {
+    if (!map.getSource(SRC)) {
+      map.addSource(SRC, {
+        type: "raster",
+        tiles: [cfg.tileUrl || DEFAULT_SATELLITE_URL],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: cfg.attribution || "Imagery © Esri",
+      });
+    }
+    if (!map.getLayer(LYR)) {
+      map.addLayer({ id: LYR, type: "raster", source: SRC }, satelliteBeforeId());
+    }
+  } else if (map.getLayer(LYR)) {
+    map.removeLayer(LYR); // source kept for instant re-enable
+  }
+}
+
+// The first layer the imagery must stay under: the hillshade, the GeoServer
+// overlay, or the style's first label layer, whichever comes first.
+function satelliteBeforeId() {
+  for (const layer of map.getStyle().layers) {
+    if (layer.id === "hillshade" || layer.id === "geoserver-wms-layer" || layer.type === "symbol") {
+      return layer.id;
+    }
+  }
+  return undefined;
+}
+
 /* ----------------------- GeoServer WMS imagery -------------------------- */
 function geoserverTileUrl(cfg) {
   // Built by hand so the {bbox-epsg-3857} token stays literal for MapLibre.
@@ -434,6 +475,8 @@ function setGeoserver(on) {
 function applyEnvironmentFromControls() {
   const terrain = document.querySelector('[data-view="terrain"]');
   const geoserver = document.querySelector('[data-view="geoserver"]');
+  const satellite = document.querySelector('[data-view="satellite"]');
+  if (satellite) setSatellite(satellite.checked);
   if (terrain) setTerrain(terrain.checked);
   if (geoserver) setGeoserver(geoserver.checked);
 }
@@ -1141,6 +1184,7 @@ function initControls() {
     checkbox.addEventListener("change", () => {
       if (checkbox.dataset.view === "terrain") setTerrain(checkbox.checked);
       if (checkbox.dataset.view === "geoserver") setGeoserver(checkbox.checked);
+      if (checkbox.dataset.view === "satellite") setSatellite(checkbox.checked);
       if (checkbox.dataset.view === "voxel-icons") setVoxelIcons(checkbox.checked);
     });
   });

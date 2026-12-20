@@ -94,7 +94,7 @@ realtime:
 hub:
   url: ${HUB_URL:-ws://localhost:8765}
   cameras: "*"          # "*" or a list of camera uids / labels
-  scenes: "*"           # "*" or a list of scene ids / names
+  scenes: [simu-11]      # "*" or a list of scene ids / names
   max_fps: null         # ask the hub to send at most this many frames/s per
                         # camera (saves network and CPU on a small machine)
   reconnect_min_s: 1
@@ -109,7 +109,7 @@ outputs:
     cell_m: 10.0        # the DASHBOARD's cube size (CELL_M in its voxel_grid.py).
                         # Voxels are re-mapped onto that lattice, so voxel_size
                         # above can be anything.
-    scene: null         # the dashboard shows one scene: its id or name here,
+    scene: simu-11      # the dashboard shows one scene: its id or name here,
                         # or null for the first scene seen
     value: hits         # cube colour 0..1: hits = share of cameras agreeing,
                         # heat = the fading accumulation

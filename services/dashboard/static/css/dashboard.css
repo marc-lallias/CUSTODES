@@ -207,6 +207,7 @@ html, body {
 
 /* Environment + compute toggles */
 .view-terrain   { --accent: #7bb661; }   /* mountain green */
+.view-satellite { --accent: #4fb3d9; }   /* aerial blue */
 .view-geoserver { --accent: #9b8cff; }   /* imagery violet */
 .view-voxel-icons { --accent: var(--voxels); }   /* same colour as Detections */
 .action-sphere  { --accent: #ff5ac8; }   /* matches the pushed sphere colour */

@@ -36,7 +36,7 @@ cameras:
   fov_axis: horizontal      # what fov_degrees measures: horizontal | vertical | diagonal
   include_disabled: false   # also serve cameras marked "enabled": false in the scene
 
-  fps: 15                   # frames per second of every camera
+  fps: 5                    # frames per second of every camera
   jpeg_quality: 80
   format: jpeg              # jpeg | png | raw (uncompressed BGR), like pi_camera_node --format
   hub_can_override: false   # true = obey the fps / quality the hub asks for (hello, set)

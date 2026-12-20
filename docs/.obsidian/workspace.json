@@ -27,12 +27,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "running/camera-node.md",
+                "file": "running/simulation.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "camera-node"
+              "title": "simulation"
             }
           }
         ],
@@ -205,9 +205,10 @@
   },
   "active": "5ad0d69efd7c4566",
   "lastOpenFiles": [
+    "operations/startup-scenarios.md",
+    "operations/docker-runtime.md",
     "running/camera-node.md",
     "running/simulation.md",
-    "operations/startup-scenarios.md",
     "services/camera-node.md",
     "contracts/scene-descriptor-json.md",
     "contracts/camera-frame-envelope.md",
@@ -239,7 +240,6 @@
     "contracts/dashboard-browser-socketio.md",
     "flows/camera-pose-update.md",
     "contracts/hub-websocket-api.md",
-    "operations/docker-commands.md",
-    "decisions/0001-single-root-compose-project.md"
+    "operations/docker-commands.md"
   ]
 }

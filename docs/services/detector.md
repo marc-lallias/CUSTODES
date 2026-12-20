@@ -74,6 +74,8 @@ The main configuration is **`services/detector/config.yaml`**. It is read **once
 |---|---|---|
 | `hub.url` | `${HUB_URL:-ws://localhost:8765}` | Hub address |
 | `outputs[0].url` (type `dashboard`) | `${DASHBOARD_URL:-http://localhost:5000}` | Dashboard address |
+| `hub.scenes` | `[simu-11]` (since 2026-12-20; was `"*"`) | Scenes the detector processes |
+| `outputs[0].scene` | `simu-11` (since 2026-12-20; was `null` = first scene seen) | The one scene sent to the dashboard. With `null` and several hub scenes, the first scene seen can be the wrong one: the log then says `not sending <scene>` |
 | `outputs[0].channels` | `[voxels, info]` | `info` → `detector_info`, which the dashboard ignores |
 | `outputs[0].cell_m` | `10.0` | Must match the dashboard's `VOXEL_CELL_M` / `CELL_M` |
 | `hub.reconnect_min_s` / `reconnect_max_s` | `1` / `30` | Reconnect backoff |

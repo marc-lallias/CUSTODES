@@ -204,7 +204,7 @@ services:
       # The same file the hub imports at startup, so both see one scene. Its urls name
       # this service (ws://skysim:600x); skysim itself only uses their ports.
       SKYSIM_SCENE: ${SKYSIM_SCENE:-/data/cameras/skysim-scene.json}
-      # LP_NUM_THREADS: "8"     # CPU threads Mesa uses to render (default: all cores)
+      LP_NUM_THREADS: "${LP_NUM_THREADS:-4}"   # CPU threads Mesa uses to render (unset = all cores)
     # Health check: the image's own HEALTHCHECK (GET /api/state on 8090).
     restart: unless-stopped
 

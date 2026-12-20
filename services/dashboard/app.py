@@ -85,6 +85,10 @@ def create_app() -> tuple[Flask, SocketIO]:
         "terrain": {
             "demUrl": Config.TERRAIN_DEM_URL,
         },
+        "satellite": {
+            "tileUrl": Config.SATELLITE_TILE_URL,
+            "attribution": Config.SATELLITE_ATTRIBUTION,
+        },
         "voxelIcons": {
             "maxZoom": Config.VOXEL_ICON_ZOOM,
             "maxVoxels": Config.VOXEL_ICON_MAX,

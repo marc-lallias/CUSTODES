@@ -33,6 +33,19 @@ class Config:
         "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
     )
 
+    # --- Satellite imagery (ground in "satellite" mode) ----------------
+    # An XYZ raster tile URL template ({z}/{y}/{x} or {z}/{x}/{y}, as the provider
+    # wants). The default is Esri World Imagery: public, no key, attribution
+    # required (shown on the map). Swap in your own provider/GeoServer here.
+    SATELLITE_TILE_URL = os.environ.get(
+        "SATELLITE_TILE_URL",
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    )
+    SATELLITE_ATTRIBUTION = os.environ.get(
+        "SATELLITE_ATTRIBUTION",
+        "Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+    )
+
     # --- Real-time push demo (server -> client sphere) ----------------
     SPHERE_HZ = float(os.environ.get("SPHERE_HZ", "10"))  # frames per second
 
