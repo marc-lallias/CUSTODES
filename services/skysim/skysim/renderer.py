@@ -19,12 +19,9 @@ Timing
 """
 from __future__ import annotations
 
-import collections
-import json
 import logging
 import math
 import queue
-import struct
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -37,163 +34,26 @@ from .geodesy import bearing_elevation_to_vector
 from .objects import FlightModel, build_zone, make_specs
 from .postproc import (NoiseBanks, Splat, apply_sensor, draw_splat, encode, hex_bgr, jpeg,
                        make_preview, splat_radius)
+from .runtime import CameraRuntime, RateMeter, TruthLog, ViewerFeed, pack_frame, resolve_future
 
 log = logging.getLogger("skysim.render")
 
-_LEN = struct.Struct(">I")
 TRAIL_SECONDS = 45.0
 TRAIL_SAMPLES = 90
 SPLAT_SHADE = 0.8        # average lit brightness of a small object vs its base colour
 
 
-def pack_frame(header: dict, payload: bytes) -> bytes:
-    """Byte-for-byte the framing of pi_camera_node.pack_frame."""
-    header["payload_bytes"] = len(payload)
-    header["frame_bytes"] = len(payload)
-    raw = json.dumps(header, separators=(",", ":")).encode("utf-8")
-    return _LEN.pack(len(raw)) + raw + payload
-
-
-def put_drop_oldest(q, item) -> None:
-    """Same policy as pi_camera_node: a slow client gets the newest frames."""
-    if q.full():
-        try:
-            q.get_nowait()
-        except Exception:
-            pass
-    try:
-        q.put_nowait(item)
-    except Exception:
-        pass
-
-
-def _resolve(fut, value) -> None:
-    if not fut.done():
-        fut.set_result(value)
-
-
-class RateMeter:
-    def __init__(self, n: int = 30):
-        self.times = collections.deque(maxlen=n)
-
-    def tick(self, t: float) -> None:
-        self.times.append(t)
-
-    def rate(self, now: float) -> float:
-        if len(self.times) < 2 or now - self.times[-1] > 3.0:
-            return 0.0
-        span = self.times[-1] - self.times[0]
-        return (len(self.times) - 1) / span if span > 0 else 0.0
-
-
-# --------------------------------------------------------------------------- #
-class CameraRuntime:
-    """Live state of one simulated camera, shared by the render thread and asyncio."""
-
-    def __init__(self, sim, index: int, rng):
-        s = sim.settings
-        self.sim = sim
-        self.index = index
-        self.fps = float(s["fps"])
-        self.quality = int(s["jpeg_quality"])
-        self.fmt = str(s["format"])
-        self.hub_can_override = bool(s["hub_can_override"])
-        self.always_capture = bool(s["always_capture"])
-        self.clock_offset = float(s["clock_offset_ms"] or 0.0) / 1000.0
-        self.ts_jitter = float(s["timestamp_jitter_ms"] or 0.0) / 1000.0
-        self.phase = 0.0 if s["synchronized"] else float(rng.uniform())
-        # asyncio side registries
-        self.hub_queues: set = set()
-        self.full_queues: set = set()
-        self.preview_queues: set = set()
-        self.snapshot_waiters: list = []
-        self.oneshot = False
-        self.last_jpeg: bytes | None = None
-        self.last_preview: bytes | None = None
-        # render side
-        self.cur_rate = 0.0
-        self.next_due: float | None = None
-        self.pending = 0
-        self.seq = 0
-        self.frames = 0
-        self.errors = 0
-        self.dropped = 0
-        self.render_ms = 0.0
-        self.meter = RateMeter()
-        self.last_truth: list = []
-        self.executor = ThreadPoolExecutor(1, thread_name_prefix=f"post-{sim.camera_id}")
-
-    # clock of the simulated device (what time_sync / ts use)
-    def device_time(self) -> float:
-        return time.time() + self.clock_offset
-
-    def rate(self, preview_fps: float) -> float:
-        if self.hub_queues or self.full_queues or self.always_capture:
-            return self.fps
-        if self.preview_queues:
-            return min(self.fps, preview_fps)
-        return 0.0
-
-    def grid_next(self, now: float, period: float) -> float:
-        off = self.phase * period
-        return off + math.ceil((now - off) / period) * period
-
-    # called on the asyncio loop
-    def deliver(self, msg, full, preview) -> None:
-        if msg is not None:
-            for q in list(self.hub_queues):
-                put_drop_oldest(q, msg)
-        if full is not None:
-            self.last_jpeg = full
-            for q in list(self.full_queues):
-                put_drop_oldest(q, full)
-            waiters, self.snapshot_waiters = self.snapshot_waiters, []
-            for fut in waiters:
-                _resolve(fut, full)
-        if preview is not None:
-            self.last_preview = preview
-            for q in list(self.preview_queues):
-                put_drop_oldest(q, preview)
-
-    def status(self, now: float) -> dict:
-        mode = "hub" if (self.hub_queues or self.always_capture) else \
-            ("viewer" if (self.full_queues or self.preview_queues) else "idle")
-        return {"id": self.sim.camera_id, "port": self.sim.port, "url": self.sim.url,
-                "color": self.sim.color, "hub_clients": len(self.hub_queues),
-                "viewers": len(self.full_queues) + len(self.preview_queues), "mode": mode,
-                "fps": self.fps, "quality": self.quality, "format": self.fmt,
-                "rate": self.cur_rate, "fps_actual": round(self.meter.rate(now), 2),
-                "frames": self.frames, "dropped": self.dropped, "errors": self.errors,
-                "render_ms": round(self.render_ms, 1)}
-
-
-class OverviewRuntime:
+class OverviewRuntime(ViewerFeed):
     def __init__(self, cfg):
+        super().__init__()
         v = cfg["viewer"]
         self.fps = float(v["fps"])
         self.width, self.height = int(v["width"]), int(v["height"])
-        self.clients: set = set()
         self.next_due: float | None = None
         self.pending = 0
         self.seq = 0
         self.meter = RateMeter()
         self.executor = ThreadPoolExecutor(1, thread_name_prefix="post-overview")
-
-    def deliver(self, msg) -> None:
-        for q in list(self.clients):
-            put_drop_oldest(q, msg)
-
-
-class TruthLog:
-    def __init__(self, path: str):
-        self.f = open(path, "a", encoding="utf-8", buffering=1)
-        self.lock = threading.Lock()
-        log.info("ground-truth log: %s", path)
-
-    def write(self, rec: dict) -> None:
-        line = json.dumps(rec, separators=(",", ":"))
-        with self.lock:
-            self.f.write(line + "\n")
 
 
 def default_view(scene) -> dict:
@@ -398,8 +258,11 @@ class Rig:
 
 # --------------------------------------------------------------------------- #
 class Engine:
-    def __init__(self, cfg: dict, scene, loop):
+    mode = "live"
+
+    def __init__(self, cfg: dict, scene, loop, clock=time.time):
         self.cfg = cfg
+        self.clock = clock              # the recorder starts its flight at 0 instead of now
         self.scene = scene
         self.loop = loop
         self.seed = int(cfg.get("seed") or 0)
@@ -415,7 +278,7 @@ class Engine:
         self.banks = NoiseBanks(self.seed + 17)
         self.jrng = np.random.default_rng(self.seed + 23)
         self.truth_log = TruthLog(cfg["truth"]["log_file"]) if cfg["truth"].get("log_file") else None
-        self.t0 = time.time()
+        self.t0 = clock()
         self.snapshot = None
         self.specs: list = []
         self.zone = None
@@ -434,9 +297,17 @@ class Engine:
         if self.error:
             raise RuntimeError(f"renderer failed to start: {self.error}") from self.error
 
+    async def start(self) -> None:
+        await self.loop.run_in_executor(None, self.start_and_wait)
+
     def stop(self) -> None:
         self._stop.set()
         self.commands.put(("stop", {}))
+
+    async def close(self) -> None:
+        self.stop()
+        if self.thread.is_alive():
+            await self.loop.run_in_executor(None, self.thread.join, 5.0)
 
     def command(self, name: str, **kw) -> None:
         self.commands.put((name, kw))
@@ -458,14 +329,9 @@ class Engine:
         self.image_cfg = dict(image_cfg)          # atomic swap, read by the workers
 
     def scene_message(self) -> dict:
-        sc = self.scene
-        lo, hi = sc.roi_bounds()
         specs = self.specs
         return {
-            "type": "scene", "name": sc.name, "scene_id": sc.scene_id, "colour": sc.colour,
-            "origin": [sc.frame.lat0, sc.frame.lon0, sc.frame.h0],
-            "roi": {"center": sc.roi_center.tolist(), "size": sc.roi_size, "lo": lo.tolist(), "hi": hi.tolist()},
-            "cameras": [c.truth_dict() for c in sc.cameras],
+            "type": "scene", **self.scene.describe(),
             "objects": [{"id": s.oid, "shape": s.shape, "size_m": s.size_m, "speed_mps": s.speed,
                          "color": s.color, "trajectory": s.trajectory} for s in specs],
             "zone": None if self.zone is None else {"lo": self.zone.lo.tolist(), "hi": self.zone.hi.tolist(),
@@ -562,14 +428,14 @@ class Engine:
         self.respawns += 1
         specs = make_specs(cfg, rng)
         self.zone = build_zone(cfg, self.scene)
-        now_t = time.time() - self.t0
-        self.flight = FlightModel(specs, self.zone, rng, t_start=now_t)
+        now = self.clock()
+        self.flight = FlightModel(specs, self.zone, rng, t_start=now - self.t0)
         self.specs = specs
         for rig in list(self.cam_rigs.values()) + [self.ov]:
             rig.set_objects(specs)
         log.info("%d object(s): %s", len(specs), ", ".join(
             f"{s.oid} {s.shape} {s.size_m:.1f} m {s.speed:.1f} m/s {s.trajectory}" for s in specs) or "none")
-        self._publish(time.time())
+        self._publish(now)
 
     def _publish(self, T: float, pos=None, vel=None) -> None:
         t = T - self.t0
@@ -743,18 +609,8 @@ class Engine:
                 truth[i]["occluded"] = bool(zc < zi - size - max(3.0, 0.01 * zi))
         rt.render_ms = (time.perf_counter() - tp) * 1000.0
 
-        rt.seq += 1
-        rt.frames += 1
-        rt.meter.tick(T)
         rt.last_truth = truth
-        period = 1.0 / rt.fps if rt.fps else 0.0
-        ts = T + rt.clock_offset
-        if rt.ts_jitter:
-            ts += rt.ts_jitter * float(self.jrng.normal())
-        header = {"camera_id": sim.camera_id, "seq": rt.seq, "ts": ts, "ts_source": "sensor",
-                  "ts_error": period / 2 if period else None, "media_pts": None,
-                  "width": W, "height": H, "channels": 3, "format": rt.fmt,
-                  "extra": {"clock": "sim", "node": sim.camera_id, "backend": "skysim"}}
+        header = rt.next_header(T, self.jrng)
         flags = {"hub": bool(rt.hub_queues) or rt.always_capture,
                  "full": bool(rt.full_queues) or bool(rt.snapshot_waiters),
                  "preview": bool(rt.preview_queues)}
@@ -903,7 +759,7 @@ class Engine:
         try:
             if fut is not None:
                 data = jpeg(burn_labels(img, header["labels"]), 90)
-                self.loop.call_soon_threadsafe(_resolve, fut, data)
+                self.loop.call_soon_threadsafe(resolve_future, fut, data)
             else:
                 msg = pack_frame(header, jpeg(img, 82))
                 self.loop.call_soon_threadsafe(self.ov_rt.deliver, msg)

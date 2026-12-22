@@ -1,0 +1,7 @@
+description: Nothing flies; whatever the detector reports is a false alarm
+mode: recorded
+recording:
+  duration_s: 60
+
+objects:
+  count: 0

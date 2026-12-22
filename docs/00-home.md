@@ -18,6 +18,7 @@ confidence: verified
 | Which API or message do I use? | [Contract registry](contracts/README.md) |
 | What happens end to end? | [Flow registry](flows/README.md) |
 | How do I start the whole thing, or one part of it? | [Running CUSTODES](running/README.md) (one note per scenario, terminal commands) |
+| How do I choose or add a simulation scenario? | [Simulation scenarios](running/simulation-scenarios.md) |
 | Which Docker command do I need? | [Docker commands](operations/docker-commands.md) · [Docker development](operations/docker-development.md) |
 | How do the Compose files and the Dockerfiles work? | [Docker Compose architecture](operations/docker-compose-architecture.md) · [Dockerfiles](operations/dockerfiles.md) |
 | What must be up before what, and what happens when it goes down? | [Startup dependencies](architecture/startup-dependencies.md) |
@@ -51,7 +52,7 @@ Before/after: [Repository inventory (before)](architecture/repository-inventory.
 
 **Default ports:** hub HTTP 8080 / WS 8765 · camera node 8000 · dashboard 5000 · skysim cameras 6000–6003 / viewer 8090 · detector listens on none.
 
-**Running:** [Running index](running/README.md) · [Full stack](running/full-stack-mock-cameras.md) · [Simulation](running/simulation.md) · [Detector demo](running/detector-demo.md) · [Dev overlay](running/development-overlay.md) · [Isolated copy](running/isolated-copy.md) · [Hybrid](running/hybrid-native.md) · [Raspberry Pi](running/raspberry-pi.md)
+**Running:** [Running index](running/README.md) · [Full stack](running/full-stack-mock-cameras.md) · [Simulation](running/simulation.md) · [Simulation scenarios](running/simulation-scenarios.md) · [Detector demo](running/detector-demo.md) · [Dev overlay](running/development-overlay.md) · [Isolated copy](running/isolated-copy.md) · [Hybrid](running/hybrid-native.md) · [Raspberry Pi](running/raspberry-pi.md)
 
 **Docker:** [Docker commands](operations/docker-commands.md) · [Docker development](operations/docker-development.md) · [Compose architecture](operations/docker-compose-architecture.md) · [Dockerfiles](operations/dockerfiles.md) · [Docker and runtime inventory](operations/docker-runtime.md) · [Startup dependencies](architecture/startup-dependencies.md)
 

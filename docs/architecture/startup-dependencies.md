@@ -57,12 +57,12 @@ flowchart BT
 |---|---|---|---|---|
 | hub | — | `curl -fsS http://localhost:8080/api/health`, interval 30 s, timeout 5 s, start-period 30 s, retries 3 | `unless-stopped` | `compose.yaml:24-61`, `services/camera-hub/Dockerfile:58-59` |
 | pi-mock-1, pi-mock-2 | — | none | `unless-stopped` | `compose.yaml:68-101` |
-| dashboard | hub: `service_started`, required | none | `unless-stopped` | `compose.yaml:107-132` |
-| detector | hub: `service_started`, required | none | `unless-stopped` | `compose.yaml:139-159` |
-| consumer (profile `demo`) | hub (short form = `service_started`) | none | `unless-stopped` | `compose.yaml:167-179` |
-| skysim (profile `sim`) | — | `GET http://127.0.0.1:8090/api/state`, interval 30 s, timeout 5 s, start-period 90 s | `unless-stopped` | `compose.yaml:185-201`, `services/skysim/Dockerfile:33-34` |
-| mock-hub, mock-dashboard (profile `detector-demo`) | — | none | **none** | `compose.yaml:208-222` |
-| detector-demo (profile `detector-demo`) | mock-hub, mock-dashboard (short form = `service_started`) | none | **none** | `compose.yaml:224-238` |
+| dashboard | hub: `service_started`, required | none | `unless-stopped` | `compose.yaml:107-136` |
+| detector | hub: `service_started`, required | none | `unless-stopped` | `compose.yaml:143-163` |
+| consumer (profile `demo`) | hub (short form = `service_started`) | none | `unless-stopped` | `compose.yaml:171-183` |
+| skysim (profile `sim`) | — | `GET http://127.0.0.1:8090/api/state`, interval 30 s, timeout 5 s, start-period 90 s | `unless-stopped` | `compose.yaml:189-214`, `services/skysim/Dockerfile:33-34` |
+| mock-hub, mock-dashboard (profile `detector-demo`) | — | none | **none** | `compose.yaml:221-235` |
+| detector-demo (profile `detector-demo`) | mock-hub, mock-dashboard (short form = `service_started`) | none | **none** | `compose.yaml:237-250` |
 
 What this means in practice:
 
@@ -146,7 +146,7 @@ flowchart LR
 - **Required / optional:** optional. With `HUB_ENABLED=0` the client is never started (`config.py:70`,
   `app.py:332-333`). If the `websockets` package is missing, the client disables itself with a log line and does
   not retry (`hub_client.py:78-85`).
-- **Must the hub be healthy?** No. `depends_on: hub: condition: service_started` (`compose.yaml:128-130`).
+- **Must the hub be healthy?** No. `depends_on: hub: condition: service_started` (`compose.yaml:132-134`).
 - **Retry:** `HubClient._run` (`hub_client.py:116-137`) loops until `stop()`. Any exception is recorded and
   the client then waits a **fixed** `reconnect_s` with no back-off. The delay comes from `HUB_RECONNECT_S`,
   default 5 s (`config.py:75`, passed in `app.py:306-310`), with a floor of 0.5 s (`hub_client.py:56`).
@@ -191,7 +191,7 @@ flowchart LR
 - **Address:** `HUB_URL`, Compose default `ws://hub:8765`. `config.yaml` uses `${HUB_URL:-ws://localhost:8765}`
   (`services/detector/config.yaml:95`).
 - **Required / optional:** required for any detection. The process keeps running without the hub.
-- **Must the hub be healthy?** No. `service_started` (`compose.yaml:157-159`).
+- **Must the hub be healthy?** No. `service_started` (`compose.yaml:161-163`).
 - **Retry:** `HubClient.run` (`hub_client.py:52-75`) uses exponential back-off. It starts at
   `hub.reconnect_min_s` = 1 and doubles up to `hub.reconnect_max_s` = 30 (`config.yaml:100-101`; code defaults
   `detector/config.py:74-75`). The delay resets to the minimum after a session that had connected
@@ -258,6 +258,9 @@ flowchart LR
   every 30 s (*inferred*). From this project the address is `ws://skysim:600x` (comment in `compose.yaml` at
   `skysim`). The fix is changing the camera's `url` (console or `PATCH /api/cameras/<camera_id>`). A changed URL
   triggers a camera restart (`store.py:268-271` → `registry.restart_camera`, `web.py:276-283`).
+- **Recorded scenarios:** while the video of a [recorded scenario](../running/simulation-scenarios.md) is being made
+  (about 30 s for a minute of four cameras), skysim already accepts the hub's connection and sends no frame yet.
+  So the hub has images the moment the video exists, instead of up to 30 s later.
 - **Profile:** `sim`. If the hub has cameras that point at skysim and skysim is not started, those cameras
   stay `reconnecting`. skysim's health check (start-period 90 s) is not used by any `depends_on`.
 
@@ -288,7 +291,7 @@ flowchart LR
   around it. The entry point catches only `KeyboardInterrupt` (`consumer.py:157-161`). A refused connection or a
   closed socket therefore ends the process with an uncaught exception. A 30 s receive timeout only prints
   `no data for 30s` and keeps waiting on the same socket (`consumer.py:86-90`).
-- **What recovers it:** Docker's `restart: unless-stopped` (`compose.yaml:179`). Docker restarts the container
+- **What recovers it:** Docker's `restart: unless-stopped` (`compose.yaml:183`). Docker restarts the container
   whatever the exit code. Docker documents a growing delay between restarts; this was not measured here. Because
   `depends_on` is only `service_started`, a cold `docker compose --profile demo up` can start the consumer before
   the hub listens. The first run may then exit and be restarted (*inferred*). Run natively
@@ -332,7 +335,7 @@ flowchart LR
   8765, `services/detector/tools/mock_hub/run.py:76-77`). `mock-dashboard` runs
   `tools/mock_dashboard.py --host 0.0.0.0 --demo-scene` (port 5000, `tools/mock_dashboard.py:245-248`), published
   on host port `${MOCK_DASHBOARD_PORT:-5001}`. Both use build target `demo` (`services/detector/Dockerfile:39-40`).
-- **Ordering:** `detector-demo` depends on both with `service_started` (`compose.yaml:235-237`).
+- **Ordering:** `detector-demo` depends on both with `service_started` (`compose.yaml:248-250`).
 - **Retry:** the same detector code as sections 3 and 4.
 - **Restart:** none of the three has a restart policy. A crashed mock stays down while `detector-demo` keeps
   retrying, up to every 30 s. Start it again with `docker compose --profile detector-demo up -d mock-hub` (or

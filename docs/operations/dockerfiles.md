@@ -226,10 +226,10 @@ TORCH=cpu docker compose build detector                                         
 | `WORKDIR /app` | — | — |
 | `COPY requirements.txt .` + `RUN pip install -r requirements.txt` | pyvista 0.49.0, vtk 9.7.0, numpy, scipy, opencv-python-headless, pillow, pyyaml, websockets, aiohttp | — |
 | `COPY skysim/ /app/skysim/`, `COPY tools/ /app/tools/`, `COPY config/ /app/config/`, `COPY scenes/ /app/scenes/` | code, tools, default config and scene | the image runs without mounts |
-| `RUN mkdir -p /app/output` | truth log / probe output folder | — |
+| `RUN mkdir -p /app/output` | videos of the recorded scenarios, truth log, probe output | — |
 | `EXPOSE 6000-6003 8090` | camera websockets and viewer | comment: "6000-6003: one websocket per camera (ports come from the scene urls)", "8090: web viewer" |
 | `HEALTHCHECK --interval=30s --timeout=5s --start-period=90s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/api/state', timeout=4)"` | viewer health, without curl | `--retries` is not set, so Docker's default applies. No comment explains the 90 s start period. |
-| `CMD ["python", "-m", "skysim", "--config", "/app/config/sim_config.yaml"]` | start | `sim_config.yaml` names `scene: ../scenes/scene-1.json`, which is resolved relative to the config file (`_resolve` in `services/skysim/skysim/__main__.py`) |
+| `CMD ["python", "-m", "skysim", "--config", "/app/config/sim_config.yaml"]` | start | `sim_config.yaml` names `scene: ../scenes/scene-1.json`, which is resolved relative to the config file (`locate` in `services/skysim/skysim/config.py`). The scenario and the mode come from `SKYSIM_SCENARIO` and `SKYSIM_MODE` |
 
 No `USER`: it runs as root.
 
@@ -237,8 +237,8 @@ No `USER`: it runs as root.
 
 **Runtime needs (from `compose.yaml`):**
 
-- `./services/skysim/config:/app/config`. The compose comment says `sim_config.yaml` "image/objects apply live". `watch_config` in `__main__.py` notes: "everything else needs a restart".
-- `./services/skysim/scenes:/app/scenes` and `./services/skysim/output:/app/output`. The output folder is git-ignored and root-owned on the host. The isolated overlay mounts config and scenes read-only and the output as tmpfs.
+- `./services/skysim/config:/app/config`: `sim_config.yaml` and `scenarios/`. In live mode `image` and `objects` apply when the file is saved, everything else needs a restart (`watch_config` in `__main__.py`).
+- `./services/skysim/scenes:/app/scenes` and `./services/skysim/output:/app/output`. The output folder is git-ignored and root-owned on the host; it receives the [videos of the recorded scenarios](../running/simulation-scenarios.md#the-videos). The isolated overlay mounts config and scenes read-only and the output as tmpfs.
 - Ports `6000-6003` and `8090`, and `LOG_LEVEL=INFO`. `LP_NUM_THREADS` ("CPU threads Mesa uses to render") is set to `${LP_NUM_THREADS:-4}` in `compose.yaml`.
 - Rendering is CPU-only through Mesa llvmpipe over EGL. No display and no GPU device are needed (Dockerfile comment).
 

@@ -195,15 +195,20 @@ services:
       - "6000-6003:6000-6003"   # camera websockets
       - "8090:8090"             # web viewer
     volumes:
-      - ./services/skysim/config:/app/config    # sim_config.yaml: image/objects apply live
+      - ./services/skysim/config:/app/config    # sim_config.yaml: image/objects apply live; scenarios/
       - ./services/skysim/scenes:/app/scenes
-      - ./services/skysim/output:/app/output    # truth log, probe output
+      - ./services/skysim/output:/app/output    # recorded scenarios, truth log, probe output
       - ./infra/cameras:/data/cameras:ro        # the scene it shares with the hub
     environment:
       LOG_LEVEL: INFO
       # The same file the hub imports at startup, so both see one scene. Its urls name
       # this service (ws://skysim:600x); skysim itself only uses their ports.
       SKYSIM_SCENE: ${SKYSIM_SCENE:-/data/cameras/skysim-scene.json}
+      # What to simulate: a file of services/skysim/config/scenarios, without .yaml (default =
+      # sim_config.yaml as it is). The file says whether it is rendered live or played from a
+      # video; SKYSIM_MODE (live | recorded) overrides that. The viewer page can switch too.
+      SKYSIM_SCENARIO: ${SKYSIM_SCENARIO:-default}
+      SKYSIM_MODE: ${SKYSIM_MODE:-}
       LP_NUM_THREADS: "${LP_NUM_THREADS:-4}"   # CPU threads Mesa uses to render (unset = all cores)
     # Health check: the image's own HEALTHCHECK (GET /api/state on 8090).
     restart: unless-stopped

@@ -1,0 +1,22 @@
+description: Two planes that cross over the centre after 30 s, one 400 m above the other
+mode: recorded
+recording:
+  duration_s: 60
+
+objects:
+  count: 0                              # nothing random: only the two below
+  custom:
+    - id: P1                            # west to east
+      shape: plane
+      size_m: 30
+      speed_mps: 60
+      trajectory: straight
+      start_enu: [-1800, 0, 1300]
+      heading_deg: 90
+    - id: P2                            # south to north
+      shape: plane
+      size_m: 30
+      speed_mps: 60
+      trajectory: straight
+      start_enu: [0, -1800, 1700]
+      heading_deg: 0

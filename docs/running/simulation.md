@@ -28,6 +28,16 @@ HUB_SCENE=simu-11 docker compose --profile sim up -d --build hub dashboard detec
 - `--build` matters the first time after a code change: the hub's importer change that reads this file is baked into the image.
 - Naming the services leaves out `pi-mock-1`/`pi-mock-2`. To run them as well: `docker compose --profile sim up -d --build`.
 
+## Choose what is simulated
+
+By default skysim renders `services/skysim/config/sim_config.yaml` live. Other **scenarios** are in `services/skysim/config/scenarios/`. Pick one in the list on http://localhost:8090, or at startup:
+
+```bash
+SKYSIM_SCENARIO=three-drones HUB_SCENE=simu-11 docker compose --profile sim up -d --build hub dashboard detector skysim
+```
+
+`three-drones` and the others there play from a video, which leaves about three CPU cores and 1 GB to the rest of the stack. The first start generates it (about 30 s). All about it, and how to add one: [Simulation scenarios](simulation-scenarios.md).
+
 ## Check
 
 ```bash
@@ -106,7 +116,9 @@ Needs a machine with a display. Verified from code (`viewer/debug_viewer.py` arg
 2. Restart skysim: `docker compose --profile sim restart skysim`.
 3. The hub imports each **file name** once, so it does not pick up the edit by itself. Delete the old scene in the hub console (or `curl -X DELETE localhost:8080/api/scenes/<scene_id>`), then press "Import descriptors" (`curl -X POST localhost:8080/api/scenes/import`).
 
-Live object/image settings are in `services/skysim/config/sim_config.yaml` and apply without a restart.
+The videos of recorded scenarios follow: at its next start, skysim generates again those made with another scene.
+
+What flies and how the images look is not in the scene but in the [scenario](simulation-scenarios.md). In live mode, saving `services/skysim/config/sim_config.yaml` or the scenario file applies the `objects` and `image` settings without a restart.
 
 ## Things to know
 
@@ -138,4 +150,4 @@ docker compose --profile sim stop                        # or: down (never -v)
 - `docker compose config -q` passes for `compose.yaml` and the isolated overlay.
 - The full stack in this scenario was **not** started.
 
-Related: [Running index](README.md) · [skysim](../services/skysim.md) · [Camera hub](../services/camera-hub.md)
+Related: [Running index](README.md) · [Simulation scenarios](simulation-scenarios.md) · [skysim](../services/skysim.md) · [Camera hub](../services/camera-hub.md)

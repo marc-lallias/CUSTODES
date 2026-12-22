@@ -14,6 +14,7 @@ Differences, on purpose and configurable:
   * the pose reported is the NOMINAL (scene / GPS) pose; images come from the
     TRUE pose (cameras.gps_error_m etc.)
   * fps / quality come from the config unless cameras.hub_can_override: true
+    (never in recorded mode: the images are already made)
   * the device clock can be offset (cameras.clock_offset_ms): time_sync, ping
     and the frame "ts" all use that clock, so the hub's clock sync is exercised
 """
@@ -63,9 +64,10 @@ class SimNode:
             return
         if not rt.hub_can_override:
             if not warned:
-                log.info("[%s] hub asked for fps=%s quality=%s - keeping the config values fps=%s quality=%s "
-                         "(set cameras.hub_can_override: true to obey the hub)",
-                         rt.sim.camera_id, fps, quality, rt.fps, rt.quality)
+                log.info("[%s] hub asked for fps=%s quality=%s - keeping the config values fps=%s quality=%s (%s)",
+                         rt.sim.camera_id, fps, quality, rt.fps, rt.quality,
+                         "the video was made with them" if self.engine.mode == "recorded"
+                         else "set cameras.hub_can_override: true to obey the hub")
                 warned.append(True)
             return
         try:

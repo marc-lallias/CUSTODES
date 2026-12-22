@@ -26,13 +26,22 @@ button { font: inherit; color: var(--text); background: var(--raised); border: 1
   border-radius: var(--radius-s); padding: 5px 11px; cursor: pointer; }
 button:hover { border-color: var(--dim); }
 button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
-button:focus-visible, input:focus-visible, img:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, .picture:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+select { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
+  border-radius: var(--radius-s); padding: 5px 8px; cursor: pointer; }
+select:hover { border-color: var(--dim); }
+progress { appearance: none; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--raised); }
+progress::-moz-progress-bar { background: var(--accent); }
+progress::-webkit-progress-bar { background: var(--raised); }
+progress::-webkit-progress-value { background: var(--accent); }
+.recorded .live-only { display: none; }
 
 .top { display: flex; align-items: center; gap: 14px 20px; flex-wrap: wrap; padding: 12px 20px;
   background: var(--panel); border-bottom: 1px solid var(--line); }
 .top .flag { width: 14px; height: 14px; border-radius: 3px; background: var(--accent); flex: none; }
 .top h1 { margin: 0; font-size: 19px; font-weight: 700; }
 .top .origin { color: var(--dim); font-size: 12.5px; }
+.top .pick { display: inline-flex; align-items: center; gap: 8px; color: var(--dim); font-size: 12.5px; }
 .top .live { margin-left: auto; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; color: var(--dim);
   font-size: 12.5px; }
 .top .live b { color: var(--text); font-weight: 400; font-size: 15px; margin-left: 4px; }
@@ -41,16 +50,25 @@ button:focus-visible, input:focus-visible, img:focus-visible { outline: 2px soli
 .dot.on { background: var(--ok); }
 .dot.off { background: var(--bad); }
 
+.notice { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 9px 20px;
+  background: var(--raised); border-bottom: 1px solid var(--line); border-left: 4px solid var(--accent); }
+.notice[hidden] { display: none; }
+
 main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; grid-template-rows: auto 1fr;
   grid-template-areas: "view cams" "tables cams"; gap: 16px; padding: 16px 20px 24px; align-items: start; }
 .view { grid-area: view; min-width: 0; }
 .stage { position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line);
   background: #141a1f; }
-#ov { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; cursor: grab; touch-action: none; }
+#ov { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; cursor: grab; touch-action: none; }
+.recorded #ov { cursor: default; }
 #ov.dragging { cursor: grabbing; }
 .stage .hint { position: absolute; left: 12px; bottom: 9px; margin: 0; font-size: 12px; color: rgba(236, 240, 243, .82);
   text-shadow: 0 1px 2px rgba(0, 0, 0, .9); pointer-events: none; }
-.stage .waiting { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); margin: 0; }
+.stage .waiting { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
+  padding: 0 24px; text-align: center; color: var(--dim); }
+.stage .waiting p { margin: 0; }
+.stage .waiting progress { width: min(360px, 60vw); }
+.stage:has(.waiting:not([hidden])) .hint { display: none; }
 .stage .waiting[hidden] { display: none; }
 .controls { display: flex; flex-wrap: wrap; gap: 10px 26px; padding: 12px 2px 0; align-items: center; }
 .group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -67,7 +85,7 @@ label.tog input { accent-color: var(--accent); margin: 0; }
 .tile .name { font-weight: 700; font-size: 15px; }
 .tile .port { color: var(--dim); font-size: 12px; }
 .tile .status { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: 12px; }
-.tile img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #141a1f; cursor: pointer; }
+.tile .picture { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #141a1f; cursor: pointer; }
 .tile .foot { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px 8px; color: var(--dim);
   font-size: 12px; flex-wrap: wrap; }
 
@@ -92,7 +110,7 @@ tr:last-child td { border-bottom: 0; }
   .tables { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .top, main { padding-left: 12px; padding-right: 12px; }
+  .top, .notice, main { padding-left: 12px; padding-right: 12px; }
   .cams { grid-template-columns: 1fr; }
   .top .live { margin-left: 0; }
 }
@@ -103,29 +121,33 @@ tr:last-child td { border-bottom: 0; }
   <div class="flag" id="flag"></div>
   <h1 id="title">Sky simulator</h1>
   <span class="origin" id="origin"></span>
+  <label class="pick">Scenario <select id="scenario"></select><span id="about"></span></label>
   <div class="live">
-    <span>Sim time<b id="simt">0.0 s</b></span>
-    <span>Overview<b id="ovfps">0.0</b> fps</span>
+    <span><span id="simtLabel">Sim time</span><b id="simt">0.0 s</b></span>
+    <span class="live-only">Overview<b id="ovfps">0.0</b> fps</span>
     <span class="conn"><span class="dot" id="conn"></span><span id="connText">Connecting</span></span>
-    <button id="respawn" type="button">Respawn objects</button>
+    <button id="respawn" class="live-only" type="button">Respawn objects</button>
   </div>
 </header>
+<div class="notice" id="notice" role="status" hidden><span id="noticeText"></span>
+  <button id="regenerate" type="button">Generate the new video</button></div>
 
 <main>
   <div class="view">
     <div class="stage">
       <canvas id="ov" width="1280" height="720" aria-label="3D view of the scene from outside"></canvas>
       <p class="hint" id="hint">Drag to orbit, shift-drag to pan, scroll to zoom, double-click to reset.</p>
-      <p class="waiting" id="waiting">Waiting for the first frame from the renderer.</p>
+      <div class="waiting" id="waiting"><p id="waitingText">Waiting for the first frame from the renderer.</p>
+        <progress id="progress" max="1" hidden></progress></div>
     </div>
     <div class="controls">
-      <div class="group"><span class="lbl">View</span>
+      <div class="group live-only"><span class="lbl">View</span>
         <button type="button" data-preset="overview">Overview</button>
         <button type="button" data-preset="top">Top down</button>
       </div>
       <div class="group" id="gThrough"><span class="lbl">Look through</span></div>
-      <div class="group" id="gFollow"><span class="lbl">Follow</span></div>
-      <div class="group"><span class="lbl">Show</span>
+      <div class="group live-only" id="gFollow"><span class="lbl">Follow</span></div>
+      <div class="group live-only"><span class="lbl">Show</span>
         <label class="tog"><input type="checkbox" data-flag="frustums" checked>Fields of view</label>
         <label class="tog"><input type="checkbox" data-flag="trails" checked>Trails</label>
         <label class="tog"><input type="checkbox" data-flag="sight" checked>Sight lines</label>
@@ -164,7 +186,10 @@ const $ = (s) => document.querySelector(s);
 const canvas = $("#ov");
 const ctx = canvas.getContext("2d");
 let scene = null, view = null, defaultView = null, ws = null;
-let drag = null, dirty = false, localChangeAt = 0, lastSeq = 0, preset = "overview";
+let drag = null, dirty = false, localChangeAt = 0, lastSeq = {}, preset = "overview";
+let recorded = false;   // the images come from a video: the cameras' own, drawn here, and no 3-D view
+let refused = "";       // why the scenario picked last cannot be run
+let connections = 0;
 
 const fmt = (x, d = 1) => (x === null || x === undefined || Number.isNaN(x)) ? "–" : Number(x).toFixed(d);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -178,7 +203,13 @@ function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.binaryType = "arraybuffer";
-  ws.onopen = () => setConn(true, "Connected");
+  ws.onopen = () => {              // possibly to a simulator that has restarted on another scenario
+    scene = null; lastSeq = {}; dirty = false; refused = ""; connections++;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    showWaiting("Waiting for the first image.");
+    setConn(true, "Connected");
+    loadScenarios();
+  };
   ws.onclose = () => { setConn(false, "Reconnecting"); setTimeout(connect, 1500); };
   ws.onmessage = (ev) => {
     if (typeof ev.data === "string") onJson(JSON.parse(ev.data));
@@ -191,15 +222,52 @@ function onJson(msg) {
   else if (msg.type === "state") onState(msg);
 }
 
+function showWaiting(text, progress = null) {
+  $("#waiting").hidden = false;
+  $("#waitingText").textContent = text;
+  $("#progress").hidden = progress === null;
+  if (progress !== null) $("#progress").value = progress;
+}
+
+/* ---------------- scenarios ---------------- */
+async function loadScenarios() {
+  const { current, scenarios } = await (await fetch("/api/scenarios")).json();
+  $("#scenario").innerHTML = scenarios.map((s) => `<option value="${esc(s.name)}" title="${esc(s.error || s.description)}"
+    ${s.name === current ? "selected" : ""}>${esc(s.name)} (${s.error ? "has an error" : esc(s.mode)})</option>`).join("");
+  $("#about").textContent = scenarios.find((s) => s.name === current)?.description || "";
+}
+
+async function runScenario(name) {
+  refused = "";
+  const answer = await fetch("/api/scenario", { method: "POST", body: JSON.stringify({ name }) });
+  if (answer.ok) return setConn(false, `Starting ${name}`);
+  refused = `Scenario ${name} cannot be run: ${(await answer.json()).error}`;
+  loadScenarios();               // back to the one that is running
+}
+
+function showNotice(outdated) {
+  const text = refused || (outdated.length ? `The scenario has changed since this video was made: ${outdated.join("; ")}.` : "");
+  $("#notice").hidden = !text;
+  $("#noticeText").textContent = text;
+  $("#regenerate").hidden = !!refused;
+}
+
 function onScene(s) {
   const first = scene === null;
   scene = s;
+  recorded = s.mode === "recorded";
+  document.body.classList.toggle("recorded", recorded);
+  $("#simtLabel").textContent = recorded ? "Video" : "Sim time";
   document.documentElement.style.setProperty("--accent", s.colour || "#ffb02e");
   $("#title").textContent = s.name;
   document.title = `${s.name}, sky simulator`;
   $("#origin").textContent = `Origin ${s.origin[0].toFixed(6)}, ${s.origin[1].toFixed(6)}`;
   defaultView = { ...s.view, mode: "orbit" };
-  if (first) view = { ...s.view };
+  if (first) {
+    const ids = s.cameras.map((c) => c.camera_id);
+    view = recorded ? { mode: "through", camera: ids.includes(view?.camera) ? view.camera : ids[0] } : { ...s.view };
+    preset = view.mode === "orbit" ? "overview" : `${view.mode}:${view.mode === "follow" ? view.object : view.camera}`;
+  }
   buildCameras();
   buildFollow(s.objects);
 }
@@ -217,13 +285,16 @@ function buildCameras() {
       <div class="head"><span class="bar" style="background:${c.color}"></span>
         <span class="name">${esc(c.camera_id)}</span><span class="port">ws :${c.port}</span>
         <span class="status"><span class="dot"></span><span class="st">No hub</span></span></div>
-      <img alt="Live view of camera ${esc(c.camera_id)}, click to look through it" tabindex="0"
-           src="/camera/${encodeURIComponent(c.camera_id)}/preview.mjpg">
+      ${recorded
+    ? `<canvas class="picture" role="img" aria-label="Camera ${esc(c.camera_id)}, click to see it large" tabindex="0"
+           width="640" height="${Math.round(640 * c.intrinsics.height / c.intrinsics.width)}"></canvas>`
+    : `<img class="picture" alt="Live view of camera ${esc(c.camera_id)}, click to look through it" tabindex="0"
+           src="/camera/${encodeURIComponent(c.camera_id)}/preview.mjpg?${connections}">`}
       <div class="foot"><span>Azimuth ${fmt(r.azimuth)}°, elevation ${fmt(r.elevation)}°, fov ${fmt(r.fov_degrees)}°</span>
         <span>${err > 0 ? `GPS error ${err.toFixed(2)} m at ${c.gps_error.bearing_deg.toFixed(0)}°` : "Exactly at GPS"}</span></div>`;
-    const img = tile.querySelector("img");
-    img.addEventListener("click", () => applyPreset("through", c.camera_id));
-    img.addEventListener("keydown", (e) => { if (e.key === "Enter") applyPreset("through", c.camera_id); });
+    const picture = tile.querySelector(".picture");
+    picture.addEventListener("click", () => applyPreset("through", c.camera_id));
+    picture.addEventListener("keydown", (e) => { if (e.key === "Enter") applyPreset("through", c.camera_id); });
     box.appendChild(tile);
     const b = document.createElement("button");
     b.type = "button";
@@ -274,7 +345,8 @@ function syncButtons() {
   });
   document.querySelectorAll(".tile").forEach((t) => t.classList.toggle("active", preset === `through:${t.dataset.cam}`));
   const hint = $("#hint");
-  if (view && view.mode === "through") hint.textContent = `Looking through ${view.camera} from its true pose, without sensor noise. Choose Overview to fly around.`;
+  if (recorded) hint.textContent = `Camera ${view.camera}, the images the hub receives. Click another camera to see it here.`;
+  else if (view && view.mode === "through") hint.textContent = `Looking through ${view.camera} from its true pose, without sensor noise. Choose Overview to fly around.`;
   else if (view && view.mode === "follow") hint.textContent = `Following ${view.object}. Drag to orbit around it, scroll to zoom.`;
   else hint.textContent = "Drag to orbit, shift-drag to pan, scroll to zoom, double-click to reset.";
   document.querySelectorAll("input[data-flag]").forEach((i) => { if (view) i.checked = !!view[i.dataset.flag]; });
@@ -283,7 +355,7 @@ function syncButtons() {
 function markChanged() { dirty = true; localChangeAt = performance.now(); syncButtons(); }
 
 setInterval(() => {
-  if (dirty && view && ws && ws.readyState === 1) {
+  if (dirty && view && !recorded && ws && ws.readyState === 1) {
     ws.send(JSON.stringify({ op: "view", view }));
     dirty = false;
   }
@@ -293,23 +365,35 @@ async function onFrame(buf) {
   const dv = new DataView(buf);
   const n = dv.getUint32(0);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
-  if (header.seq <= lastSeq) return;
-  const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, 4 + n)], { type: "image/jpeg" }));
-  if (header.seq <= lastSeq) { bmp.close(); return; }
-  lastSeq = header.seq;
-  if (canvas.width !== header.w || canvas.height !== header.h) { canvas.width = header.w; canvas.height = header.h; }
-  ctx.drawImage(bmp, 0, 0);
+  const from = connections, camera = header.camera || "";       // none: the 3-D view
+  if (header.seq <= (lastSeq[camera] || 0)) return;
+  const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, 4 + n)], { type: `image/${header.format || "jpeg"}` }));
+  if (header.seq <= (lastSeq[camera] || 0) || from !== connections) { bmp.close(); return; }
+  lastSeq[camera] = header.seq;
+  if (camera) paint(document.querySelector(`.tile[data-cam="${CSS.escape(camera)}"] canvas`), bmp, header);
+  if (!camera || camera === view.camera) {
+    if (canvas.width !== header.w || canvas.height !== header.h) { canvas.width = header.w; canvas.height = header.h; }
+    paint(canvas, bmp, header);
+    $("#waiting").hidden = true;
+  }
   bmp.close();
-  drawLabels(header.labels || []);
-  $("#waiting").hidden = true;
   if (!drag && !dirty && performance.now() - localChangeAt > 600 && header.view) {
     view = { ...view, ...header.view };
   }
 }
 
+function paint(target, bmp, header) {
+  if (!target) return;
+  const ctx = target.getContext("2d"), k = target.width / header.w;
+  ctx.drawImage(bmp, 0, 0, target.width, target.height);
+  const brief = target !== canvas;           // names only in the small pictures
+  drawLabels(ctx, (header.labels || []).map((lb) => (
+    { ...lb, x: lb.x * k, y: lb.y * k, s: brief && lb.s !== "hidden" ? "" : lb.s })));
+}
+
 function overlaps(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
 
-function drawLabels(labels) {
+function drawLabels(ctx, labels) {
   const order = { object: 0, camera: 1, landmark: 2 };
   labels.sort((a, b) => order[a.k] - order[b.k]);
   const placed = [];
@@ -348,7 +432,14 @@ function drawLabels(labels) {
 }
 
 function onState(s) {
-  $("#simt").textContent = s.t === null ? "–" : `${s.t.toFixed(1)} s`;
+  const video = s.recording;
+  $("#simt").textContent = s.t === null ? "–" : `${s.t.toFixed(1)}${video ? ` / ${video.duration_s}` : ""} s`;
+  if (video && !video.playing) {
+    const left = video.seconds_left === null ? "" : `, about ${Math.ceil(video.seconds_left)} s left`;
+    showWaiting(`Generating the video of this scenario: ${Math.floor(100 * video.progress)} %${left}. ` +
+      "The cameras send their images once it is ready.", video.progress);
+  }
+  showNotice(video ? video.outdated : []);
   $("#ovfps").textContent = fmt(s.overview_fps);
   if (scene && s.objects.length !== scene.objects.length ||
       (scene && s.objects.some((o, i) => !scene.objects[i] || scene.objects[i].id !== o.id))) {
@@ -362,7 +453,8 @@ function onState(s) {
       <td class="n">${fmt(o.enu[0], 0)}</td><td class="n">${fmt(o.enu[1], 0)}</td>
       <td><span class="seen">${o.seen_by.map((v) => `<span style="border-color:${v.color}">${esc(v.cam)} ${fmt(v.u, 0)}, ${fmt(v.v, 0)}</span>`).join("") || "–"}</span></td>
     </tr>`).join("");
-  $("#tObj").innerHTML = rows || `<tr><td class="empty" colspan="10">No flying objects. Set objects.count in the config.</td></tr>`;
+  $("#tObj").innerHTML = rows || `<tr><td class="empty" colspan="10">${video && !video.playing
+    ? "Listed once the video is ready." : "No flying objects. Set objects.count in the config."}</td></tr>`;
   if (!scene) return;
   const truthById = Object.fromEntries(scene.cameras.map((c) => [c.camera_id, c]));
   $("#tCam").innerHTML = s.cameras.map((c) => {
@@ -371,7 +463,7 @@ function onState(s) {
     return `<tr><td><span class="swatch" style="background:${c.color}"></span>${esc(c.id)} <span style="color:var(--dim)">:${c.port}</span></td>
       <td>${c.hub_clients ? `${c.hub_clients} connected` : "none"}</td>
       <td class="n">${fmt(c.fps_actual)} / ${fmt(c.fps, 0)}</td><td class="n">${c.frames}</td><td class="n">${c.dropped}</td>
-      <td class="n">${fmt(c.render_ms)} ms</td><td class="n">${e.toFixed(2)} m</td>
+      <td class="n">${recorded ? "–" : `${fmt(c.render_ms)} ms`}</td><td class="n">${e.toFixed(2)} m</td>
       <td class="n">${fmt(p[0], 1)}, ${fmt(p[1], 1)}, ${fmt(p[2], 2)}</td></tr>`;
   }).join("");
   for (const c of s.cameras) {
@@ -416,7 +508,7 @@ canvas.addEventListener("wheel", (e) => {
   view = { ...view, dist: Math.max(40, Math.min(150000, view.dist * Math.exp(e.deltaY * 0.0012))) };
   markChanged();
 }, { passive: false });
-canvas.addEventListener("dblclick", () => applyPreset("overview"));
+canvas.addEventListener("dblclick", () => { if (!recorded) applyPreset("overview"); });
 
 document.querySelectorAll("button[data-preset]").forEach((b) => {
   if (!b.dataset.id) b.addEventListener("click", () => applyPreset(b.dataset.preset));
@@ -426,6 +518,9 @@ document.querySelectorAll("input[data-flag]").forEach((i) => i.addEventListener(
   view = { ...view, [i.dataset.flag]: i.checked };
   markChanged();
 }));
+$("#scenario").addEventListener("change", (e) => runScenario(e.target.value));
+$("#regenerate").addEventListener("click", () => runScenario(scene.scenario));
+window.addEventListener("focus", loadScenarios);       // a scenario file may have been added or changed
 $("#respawn").addEventListener("click", () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ op: "respawn" })); });
 
 connect();

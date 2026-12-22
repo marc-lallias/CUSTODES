@@ -27,12 +27,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "running/simulation.md",
-                "mode": "source",
+                "file": "running/simulation-scenarios.md",
+                "mode": "preview",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "simulation"
+              "title": "simulation-scenarios"
             }
           }
         ],
@@ -205,10 +205,13 @@
   },
   "active": "5ad0d69efd7c4566",
   "lastOpenFiles": [
+    "running/simulation.md",
+    "running/simulation-scenarios.md",
+    "contracts/skysim-viewer-api.md",
     "operations/startup-scenarios.md",
+    "services/skysim.md",
     "operations/docker-runtime.md",
     "running/camera-node.md",
-    "running/simulation.md",
     "services/camera-node.md",
     "contracts/scene-descriptor-json.md",
     "contracts/camera-frame-envelope.md",
@@ -237,9 +240,6 @@
     "services/dashboard.md",
     "architecture/component-map.md",
     "README.md",
-    "contracts/dashboard-browser-socketio.md",
-    "flows/camera-pose-update.md",
-    "contracts/hub-websocket-api.md",
-    "operations/docker-commands.md"
+    "contracts/dashboard-browser-socketio.md"
   ]
 }

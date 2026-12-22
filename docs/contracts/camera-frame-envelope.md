@@ -34,7 +34,7 @@ From `FrameHeader` (`services/camera-hub/protocol.py`). `None` fields are omitte
 | `ts_source` | `sensor` \| `sensor_corrected` \| `playback` \| `receive` | how `ts` was obtained |
 | `ts_device` | float, optional | device clock before correction |
 | `ts_error` | float s, optional | estimated error (half sync RTT, or half frame period for mp4) |
-| `media_pts` | float s, optional | position in source mp4 |
+| `media_pts` | float s, optional | position in the source: mp4 (hub, camera node), or the video of a recorded skysim scenario |
 | `recv_ts` | float, optional | hub receive time |
 | `send_ts` | float, optional | set by hub just before sending to a consumer |
 | `width`, `height` | int | image size |
@@ -42,6 +42,8 @@ From `FrameHeader` (`services/camera-hub/protocol.py`). `None` fields are omitte
 | `payload_bytes` | int | bytes in this message (0 for `payload: "none"`) |
 | `frame_bytes` | int | encoded frame size, always set |
 | `extra` | object | free-form; the hub adds `name` (camera label), `scene_id`, `scene` (scene name) — `hub_ws.py:Subscription` |
+
+A camera node that plays an mp4, and skysim playing a [recorded scenario](../running/simulation-scenarios.md), also set `extra.loop`: how many times the video has started over. `ts` keeps running from one loop to the next.
 
 The Pi node and skysim additionally send `channels` (`pi_camera_node.py`, `services/skysim/README.md`); `FrameHeader.from_dict` ignores unknown top-level fields.
 
@@ -58,6 +60,7 @@ The Pi node and skysim additionally send `channels` (`pi_camera_node.py`, `servi
 ## Verification
 
 - Definition: `services/camera-hub/protocol.py` (`FrameHeader`, `pack_frame`).
+- skysim builds the header of both its modes in `services/skysim/skysim/runtime.py` (`CameraRuntime.next_header`, `pack_frame`); `media_pts` and `extra.loop` are added in `player.py` (`_send`). Both were seen in the hub's frames on 2026-12-21, `extra.loop` counting up through several loops.
 - Copies/consumers: `services/detector/detector/protocol.py` (byte-identical to the hub's), `services/detector/tools/mock_hub/protocol.py` (differs), `services/hub-consumer/consumer.py`, `services/camera-node/pi_camera_node.py`, `services/skysim/skysim/node_server.py`. Comparison re-run on 2026-11-01: [code copies](../architecture/code-copies.md).
 - Tests: detector `services/detector/tests/test_sync.py`, `tests/test_integration.py`. The detector suite was run on a copy on 2026-11-01 (119 passed, 2 failed, 2 skipped; the 2 failures predate the reorganization and are in `test_config.py` and in a network-guard check of `test_integration.py`, not in the frame format). End-to-end, `tests/smoke/compose-smoke.sh` reads `frame.json` headers (`ts_source` `sensor_corrected`) for remote cameras fed by `pi-mock-1` and `skysim`.
 

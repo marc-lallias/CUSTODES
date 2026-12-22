@@ -31,6 +31,9 @@ docker compose --profile sim up --build    # ... plus skysim (simulated cameras)
 
 Then open the dashboard at http://localhost:5000 and the hub console at http://localhost:8080.
 
+What skysim simulates is a scenario, rendered live or played from a video. Choose one in the list on
+http://localhost:8090 or with `SKYSIM_SCENARIO=<name>`; how to add one: `docs/running/simulation-scenarios.md`.
+
 One service: `docker compose up --build <service>` (with the services it depends on) or
 `docker compose up --no-deps <service>` (alone). Development overlay:
 `docker compose -f compose.yaml -f compose.dev.yaml up`. Settings: copy `.env.example` to `.env`.

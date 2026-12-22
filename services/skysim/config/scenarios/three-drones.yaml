@@ -1,0 +1,12 @@
+description: Three 12 m drones wandering where at least two cameras see them
+mode: recorded
+recording:
+  duration_s: 60
+
+objects:
+  count: 3
+  shape: drone
+  size_m: 12
+  speed_mps: 25
+  trajectory: wander
+  zone: {mode: coverage, min_cameras: 2}

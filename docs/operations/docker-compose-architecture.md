@@ -42,7 +42,7 @@ isolated project). Anything not checked that way is marked *inferred* or *Unknow
   is the example `consumer`, which depends on its restart policy (see
   [section 9](#9-depends_on-health-checks-and-readiness)).
 - Every value written as `${VAR:-default}` can be overridden from a `.env` file next to `compose.yaml` or
-  from the shell. All 11 variables are listed in `.env.example`.
+  from the shell. All 16 variables are listed in `.env.example`.
 
 ---
 
@@ -253,6 +253,11 @@ uncomment what you need. Never put real secrets in `.env.example`.
 | `MAP_TILE_PROVIDER` | `osm` (`osm`, `carto-light`, `carto-dark`, `opentopo`, `esri-imagery`) | `hub` → env `MAP_TILE_PROVIDER` | yes |
 | `HUB_STATE_VOLUME` | `camera-hub_hub-state` | Docker name of the `hub-state` volume | no, Compose only |
 | `MOCK_DASHBOARD_PORT` | `5001` | host port of `mock-dashboard` | no, Compose only |
+| `HUB_SCENE` | empty | `dashboard` → env `HUB_SCENE` | yes |
+| `SKYSIM_SCENARIO` | `default` | `skysim` → env `SKYSIM_SCENARIO` ([Simulation scenarios](../running/simulation-scenarios.md)) | yes |
+| `SKYSIM_MODE` | empty (the scenario decides) | `skysim` → env `SKYSIM_MODE` | yes |
+| `SKYSIM_SCENE` | `/data/cameras/skysim-scene.json` | `skysim` → env `SKYSIM_SCENE` | yes |
+| `LP_NUM_THREADS` | `4` | `skysim` → env `LP_NUM_THREADS` | yes |
 
 The fixed (non-interpolated) environment per service is in `compose.yaml`. In short:
 
@@ -263,7 +268,7 @@ The fixed (non-interpolated) environment per service is in `compose.yaml`. In sh
 - skysim: `LOG_LEVEL=INFO`.
 
 Some optional settings are present only as **comments** in `compose.yaml`: hub `MAX_FPS`, `MAP_OFFLINE`,
-`OSM_TILE_URL`, `MAP_ATTRIBUTION`; dashboard `HUB_ENABLED`; skysim `LP_NUM_THREADS`. The hub reads them in
+`OSM_TILE_URL`, `MAP_ATTRIBUTION`; dashboard `HUB_ENABLED`. The hub reads them in
 `services/camera-hub/app.py` (`Settings`) and `services/camera-hub/mapview.py`. The dashboard reads its
 settings in `services/dashboard/config.py`.
 
@@ -340,10 +345,10 @@ volumes:
 | `detector` | `./services/detector/config.yaml` (file) | `/app/config.yaml` | `ro` | no: read **once** at start. After editing, run `docker compose up -d --force-recreate detector` | tracked |
 | `detector` | `./services/detector/debug` | `/app/debug` | rw | **yes**: snapshots for `viewer/debug_viewer.py` while `debug.enabled: true` (it is `true` in the committed `config.yaml`). Written by the container user uid 10001 | contains a tracked `latest.npz` (see limitations) |
 | `consumer` | `./services/hub-consumer/captured` | `/captured` | rw | **yes**: one JSON per camera + JPEG frames, which grow without bound | git-ignored |
-| `skysim` | `./services/skysim/config` | `/app/config` | rw | config: `sim_config.yaml` (image/objects settings apply live) | tracked |
+| `skysim` | `./services/skysim/config` | `/app/config` | rw | config: `sim_config.yaml` (image/objects settings apply live) and `scenarios/` | tracked |
 | `skysim` | `./services/skysim/scenes` | `/app/scenes` | rw | input: `scene-1.json` | tracked |
 | `skysim` | `./infra/cameras` | `/data/cameras` | `ro` | input: `skysim-scene.json`, the scene shared with the hub (`SKYSIM_SCENE`) | tracked |
-| `skysim` | `./services/skysim/output` | `/app/output` | rw | **yes**: truth log, probe output. The image runs as root, so files are root-owned | git-ignored |
+| `skysim` | `./services/skysim/output` | `/app/output` | rw | **yes**: videos of the recorded scenarios (about 77 MB a minute each), truth log, probe output. The image runs as root, so files are root-owned | git-ignored |
 | `detector-demo` | `./services/detector/config.yaml` (file) | `/app/config.yaml` | `ro` | no | tracked |
 
 All bind-mount sources existed at verification time, and single-file mounts are files (checked by the smoke

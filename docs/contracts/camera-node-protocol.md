@@ -38,6 +38,7 @@ From the `pi_camera_node.py` docstring and its dispatch (lines ~432–461):
 - Per-client send queue on the node: `maxsize=2`, oldest dropped when full (`pi_camera_node.py:254, 323-332`). The node idles capture when nobody is subscribed unless `--always-capture`.
 - Hub reconnects with exponential backoff 1 s → max 30 s (`remote_source.py` lines ~85–116), with `ping_interval=20`.
 - Clock sync on connect and every `sync_interval` = 60 s; pose poll (`get_config`) every `config_interval` = 15 s (`RemoteFrameSource.__init__`). Offset `((t2-t1)+(t3-t4))/2`, keeping the minimum-RTT sample (`services/camera-hub/README.md`).
+- skysim playing a [recorded scenario](../running/simulation-scenarios.md): `fps` and `quality` in `hello` and `set` are never obeyed, because the images already exist; the answer carries the values in use. While the video is still being generated, the node accepts connections and answers every message, but sends no frame yet.
 - Node config file (`--config-file`, default `/data/camera.json`) is re-read on change; poses without GPS (`position` only) are ignored by the hub with a warning (`registry.py`).
 
 ## Verification

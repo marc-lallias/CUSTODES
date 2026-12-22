@@ -131,6 +131,19 @@ check "consumer receives frames from ws://hub:8765" sh -c "${DC[*]} logs consume
 echo "== skysim viewer"
 check "skysim GET /api/state" "${DC[@]}" exec -T skysim python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8090/api/state').status)"
 
+echo "== skysim: a recorded scenario, picked while the hub is connected"
+PICK='import json,urllib.request
+r=urllib.request.Request("http://127.0.0.1:8090/api/scenario",data=json.dumps({"name":"empty-sky"}).encode(),method="POST")
+print(urllib.request.urlopen(r).read().decode())'
+check "skysim POST /api/scenario empty-sky" "${DC[@]}" exec -T skysim python -c "$PICK"
+VIDEO='import json,sys,time,urllib.request
+for _ in range(150):
+    h=json.load(urllib.request.urlopen(f"http://localhost:8080/api/cameras/{sys.argv[1]}/frame.json")).get("frame") or {}
+    if "loop" in (h.get("extra") or {}): print("seq", h.get("seq"), "loop", h["extra"]["loop"]); sys.exit(0)
+    time.sleep(1)
+sys.exit("the hub got no frame of a video in 150 s")'
+check "its video is generated, then played to the hub (camera smoke_sky)" "${DC[@]}" exec -T hub python -c "$VIDEO" "$uid"
+
 echo "== detector-demo profile: detector against the stand-ins"
 check "up -d detector-demo (mock-hub, mock-dashboard)" "${DC[@]}" --profile detector-demo up -d --quiet-pull detector-demo
 for i in $(seq 1 30); do "${DC[@]}" logs detector-demo 2>&1 | grep -q "connected to hub" && break; sleep 2; done

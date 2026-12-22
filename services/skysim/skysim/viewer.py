@@ -9,6 +9,13 @@
   /camera/<id>.mjpg          full-resolution MJPEG stream
   /camera/<id>/preview.mjpg  small MJPEG stream with ground-truth rings
   POST /api/respawn          new random objects
+  /api/scenarios             the scenarios to choose from
+  POST /api/scenario         {"name": ...}: restart the simulator on that scenario
+
+In recorded mode there is no renderer.  /ws carries the frames of every camera, with
+the objects' positions in the header, instead of the overview; the overview image,
+the previews and respawn answer 409.  /api/state answers 503 until the video exists
+and the cameras have images to send.
 """
 from __future__ import annotations
 
@@ -18,6 +25,8 @@ import logging
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
+
+from .scenarios import PROBLEMS
 
 log = logging.getLogger("skysim.viewer")
 WEB_DIR = Path(__file__).parent / "web"
@@ -33,25 +42,59 @@ def _rt(request):
     return rt
 
 
+def _live(request):
+    engine = request.app["engine"]
+    if engine.mode != "live":
+        raise web.HTTPConflict(text="not in recorded mode: the images come from a video")
+    return engine
+
+
+def _type(image: bytes) -> str:
+    return "image/png" if image.startswith(b"\x89PNG") else "image/jpeg"
+
+
+def _scene(app) -> dict:
+    return {**app["engine"].scene_message(), "mode": app["engine"].mode, "scenario": app["choice"].current}
+
+
 async def index(request):
     return web.FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 async def api_scene(request):
-    return web.json_response(request.app["engine"].scene_message())
+    return web.json_response(_scene(request.app))
 
 
 async def api_state(request):
-    return web.json_response(request.app["engine"].state_message())
+    state = request.app["engine"].state_message()
+    generating = "recording" in state and not state["recording"]["playing"]
+    return web.json_response(state, status=503 if generating else 200)
 
 
 async def api_respawn(request):
-    request.app["engine"].command("respawn")
+    _live(request).command("respawn")
     return web.json_response({"ok": True})
 
 
+async def api_scenarios(request):
+    choice = request.app["choice"]
+    return web.json_response({"current": choice.current, "scenarios": choice.all()})
+
+
+async def api_pick_scenario(request):
+    try:
+        name = (await request.json())["name"]
+    except (ValueError, LookupError, TypeError):
+        return web.json_response({"error": 'the body must be {"name": "<scenario>"}'}, status=400)
+    try:
+        request.app["choice"].pick(name)
+    except PROBLEMS as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    return web.json_response({"ok": True, "scenario": name})
+
+
 async def overview_jpg(request):
-    q = request.query
+    engine, q = _live(request), request.query
     view = {}
     for key in ("mode", "camera", "object"):
         if key in q:
@@ -64,14 +107,16 @@ async def overview_jpg(request):
             view[key] = q[key] not in ("0", "false", "no")
     if "target" in q:
         view["target"] = [float(x) for x in q["target"].split(",")]
-    data = await asyncio.wait_for(request.app["engine"].overview_snapshot(view), 30)
+    data = await asyncio.wait_for(engine.overview_snapshot(view), 30)
     return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
 
 async def camera_jpg(request):
-    rt = _rt(request)
-    data = await asyncio.wait_for(request.app["engine"].camera_snapshot(rt), 30)
-    return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+    rt, engine = _rt(request), request.app["engine"]
+    if engine.mode == "recorded" and engine.recording is None:
+        raise web.HTTPServiceUnavailable(text="the video is being generated")
+    data = await asyncio.wait_for(engine.camera_snapshot(rt), 30)
+    return web.Response(body=data, content_type=_type(data), headers={"Cache-Control": "no-cache"})
 
 
 async def _mjpeg(request, registry):
@@ -83,10 +128,10 @@ async def _mjpeg(request, registry):
     registry.add(q)
     try:
         while True:
-            jpg = await q.get()
-            await resp.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(jpg)
-                             + jpg + b"\r\n")
-    except (ConnectionResetError, asyncio.CancelledError, RuntimeError):
+            image = await q.get()
+            await resp.write(b"--frame\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n"
+                             % (_type(image).encode(), len(image)) + image + b"\r\n")
+    except (ConnectionError, asyncio.CancelledError, RuntimeError):
         pass
     finally:
         registry.discard(q)
@@ -98,14 +143,16 @@ async def camera_mjpeg(request):
 
 
 async def camera_preview(request):
+    _live(request)
     return await _mjpeg(request, _rt(request).preview_queues)
 
 
 async def ws_handler(request):
     engine = request.app["engine"]
-    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=1 << 22)
+    ws = web.WebSocketResponse(heartbeat=20.0, max_msg_size=1 << 22, compress=False)     # JPEG does not compress
     await ws.prepare(request)
-    q: asyncio.Queue = asyncio.Queue(maxsize=2)
+    live = engine.mode == "live"
+    q: asyncio.Queue = asyncio.Queue(maxsize=2 if live else 2 * len(engine.cams))
     engine.ov_rt.clients.add(q)
 
     async def frames():
@@ -119,7 +166,7 @@ async def ws_handler(request):
 
     tasks = []
     try:
-        await ws.send_str(json.dumps(engine.scene_message()))
+        await ws.send_str(json.dumps(_scene(request.app)))
         tasks = [asyncio.create_task(frames()), asyncio.create_task(states())]
         async for m in ws:
             if m.type != WSMsgType.TEXT:
@@ -129,13 +176,13 @@ async def ws_handler(request):
             except json.JSONDecodeError:
                 continue
             op = data.get("op") if isinstance(data, dict) else None
-            if op == "view" and isinstance(data.get("view"), dict):
+            if op == "scene":
+                await ws.send_str(json.dumps(_scene(request.app)))
+            elif op == "view" and live and isinstance(data.get("view"), dict):
                 engine.command("view", view=data["view"])
-            elif op == "respawn":
+            elif op == "respawn" and live:
                 engine.command("respawn")
-            elif op == "scene":
-                await ws.send_str(json.dumps(engine.scene_message()))
-    except (ConnectionResetError, asyncio.CancelledError):
+    except (ConnectionError, asyncio.CancelledError):
         pass
     finally:
         for t in tasks:
@@ -144,9 +191,10 @@ async def ws_handler(request):
     return ws
 
 
-def make_app(engine) -> web.Application:
+def make_app(engine, choice) -> web.Application:
+    """`choice` (__main__.Choice) knows the scenarios and can restart the simulator on another one."""
     app = web.Application()
-    app["engine"] = engine
+    app["engine"], app["choice"] = engine, choice
     r = app.router
     r.add_get("/", index)
     r.add_static("/static/", WEB_DIR, show_index=False)
@@ -154,6 +202,8 @@ def make_app(engine) -> web.Application:
     r.add_get("/api/scene", api_scene)
     r.add_get("/api/state", api_state)
     r.add_post("/api/respawn", api_respawn)
+    r.add_get("/api/scenarios", api_scenarios)
+    r.add_post("/api/scenario", api_pick_scenario)
     r.add_get("/api/overview.jpg", overview_jpg)
     r.add_get(f"/camera/{CID}.jpg", camera_jpg)
     r.add_get(f"/camera/{CID}.mjpg", camera_mjpeg)

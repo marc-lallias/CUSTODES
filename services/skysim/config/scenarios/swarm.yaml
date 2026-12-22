@@ -1,0 +1,15 @@
+description: Twelve drones close together over the centre
+mode: recorded
+recording:
+  duration_s: 60
+
+objects:
+  count: 12
+  shape: drone
+  size_m: [8, 14]
+  speed_mps: [10, 25]
+  trajectory: wander
+  zone:
+    mode: box
+    box_center: [0, 0, 1300]
+    box_size: [1600, 1600, 900]

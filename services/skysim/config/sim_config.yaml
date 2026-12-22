@@ -1,7 +1,11 @@
 # skysim configuration
 # Every key is optional: anything you leave out uses the built-in default shown
-# here.  The `image` and `objects` sections are applied live when you save this
-# file; the other sections need a restart.
+# here.  In live mode the `image` and `objects` sections are applied when you save
+# this file; the other sections need a restart.
+#
+# These are the settings every scenario starts from.  A scenario is a short file in
+# scenarios/ that holds only the keys it changes.  Run one by its name, with
+# SKYSIM_SCENARIO=<name>, --scenario <name> or the list on the viewer page.
 #
 # Conventions (same as the scene file and pi_camera_node.py):
 #   local metres  x = east, y = north, z = up, from the scene origin (exact WGS84)
@@ -9,6 +13,15 @@
 #   elevation     degrees above the camera's own horizon
 #   fov_degrees   horizontal field of view (see cameras.fov_axis)
 #   altitude      metres above the WGS84 ellipsoid
+
+# live      every image is rendered when it is due; the viewer shows the scene in 3-D
+# recorded  the images come from a video, which costs next to no CPU or memory.  It is
+#           generated first if there is none, or if something that shows in the images
+#           (objects, cameras, image, world, seed, duration, scene) has changed since
+mode: live
+recording:
+  duration_s: 60              # the video starts over when it ends
+  dir: ../output/recordings   # one folder per scenario, about 80 MB a minute with 4 cameras at 5 fps
 
 # Scene exported by the hub.  Only the GPS origin, the scene box and the
 # cameras are used.  Relative paths are relative to this file.

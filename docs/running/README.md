@@ -7,7 +7,7 @@ confidence: inferred
 
 Copy-paste terminal commands, one note per way of running the system. Run every command from the **repository root** unless the note says otherwise. All the stacks come from the root `compose.yaml` (Compose project `custodes`).
 
-> Confidence is `inferred`: the commands follow `compose.yaml` and passed in the isolated smoke test (`tests/smoke/compose-smoke.sh`, 27/27). They have **not** been run on the real host ports with the real `camera-hub_hub-state` volume. Each note gives its own verification status.
+> Confidence is `inferred`: the commands follow `compose.yaml` and passed in the isolated smoke test (`tests/smoke/compose-smoke.sh`, 30/30 on 2026-12-21). They have **not** been run on the real host ports with the real `camera-hub_hub-state` volume. Each note gives its own verification status.
 
 ## Pick a scenario
 
@@ -15,6 +15,7 @@ Copy-paste terminal commands, one note per way of running the system. Run every 
 |---|---|---|
 | Run everything with two mp4-backed fake Pi cameras | [Full stack with mock cameras](full-stack-mock-cameras.md) | `docker compose up -d --build` |
 | Run hub + dashboard + detector against **simulated sky cameras**, sharing one scene | [Simulation](simulation.md) | `docker compose --profile sim up -d --build hub dashboard detector skysim` |
+| Choose, add or record **what the simulation shows** (live, or from a video that costs almost no CPU) | [Simulation scenarios](simulation-scenarios.md) | `SKYSIM_SCENARIO=swarm docker compose --profile sim up -d skysim` |
 | Try only the detector, no cameras and no real hub | [Detector demo](detector-demo.md) | `docker compose --profile detector-demo up -d --build detector-demo` |
 | Edit dashboard code with live source mounts and debug logs | [Development overlay](development-overlay.md) | `docker compose -f compose.yaml -f compose.dev.yaml up -d --build` |
 | Test a copy without touching the running stack or its data | [Isolated copy and smoke test](isolated-copy.md) | `tests/smoke/compose-smoke.sh` |

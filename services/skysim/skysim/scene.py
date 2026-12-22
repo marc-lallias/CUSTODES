@@ -136,6 +136,24 @@ class Scene:
         hi = self.roi_center + h
         return lo, hi
 
+    def log_cameras(self) -> None:
+        for c in self.cameras:
+            log.info("camera %-4s port %d  ENU (%.1f, %.1f, %.2f)  az %.2f el %.2f  hfov %.2f vfov %.2f  "
+                     "gps error %.2f m @ %.0f deg", c.camera_id, c.port, *c.cam.position, c.true_azimuth,
+                     c.true_elevation, c.cam.hfov_deg, c.cam.vfov_deg, float(c.settings["gps_error_m"] or 0.0),
+                     c.gps_error_bearing_deg)
+
+    def describe(self) -> dict:
+        """The part of the viewer's scene message that does not depend on what flies."""
+        lo, hi = self.roi_bounds()
+        return {
+            "name": self.name, "scene_id": self.scene_id, "colour": self.colour,
+            "origin": [self.frame.lat0, self.frame.lon0, self.frame.h0],
+            "roi": {"center": self.roi_center.tolist(), "size": self.roi_size,
+                    "lo": lo.tolist(), "hi": hi.tolist()},
+            "cameras": [c.truth_dict() for c in self.cameras],
+        }
+
 
 def _port_of(url: str) -> int:
     p = urlparse(url)
@@ -245,10 +263,6 @@ def load_scene(path: str | Path, cfg: dict) -> Scene:
         cam.nominal_cam = PinholeCamera(pos_nom, nf, nu, nr, width, height, f_px)
 
         cams.append(cam)
-        log.info("camera %-4s port %d  ENU (%.1f, %.1f, %.2f)  az %.2f el %.2f  hfov %.2f vfov %.2f  "
-                 "gps error %.2f m @ %.0f deg",
-                 camera_id, port, *pos_true, cam.true_azimuth, cam.true_elevation,
-                 cam.cam.hfov_deg, cam.cam.vfov_deg, r, bearing)
 
     if not cams:
         raise ValueError("no usable camera in the scene")

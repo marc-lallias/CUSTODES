@@ -29,7 +29,7 @@ Evidence: `compose.yaml`, `compose.dev.yaml`, `infra/compose.isolated.yaml`, `.e
 | `compose.yaml` | The whole application: 10 services across four profiles (default, `demo`, `sim`, `detector-demo`), plus the named volume `hub-state` | `docker compose ...` from the repository root | file; `docker compose config` |
 | `compose.dev.yaml` | Dev overlay. Mounts the dashboard source `./services/dashboard:/app` with `PYTHONDONTWRITEBYTECODE=1`, sets hub and skysim to `LOG_LEVEL: DEBUG`, and has a commented geometry-library mount for the hub. Nothing reloads by itself: restart the service after you edit code | `docker compose -f compose.yaml -f compose.dev.yaml up --build` | file; verified in isolation (source mount live, `GET /` 200) |
 | `infra/compose.isolated.yaml` | Throw-away copy next to a live deployment. It applies `!reset` to `container_name` and `ports`, tags images `custodes-isolated/*`, uses tmpfs for `/data/state`, `/app/debug`, `/app/output` and `/captured`, mounts the skysim config and scenes read-only, and renames `hub-state` to `custodes-isolated_hub-state` (not mounted) | `docker compose -f compose.yaml -f infra/compose.isolated.yaml -p custodes-isolated ...` | file; `docker compose config -q` |
-| `.env.example` | Every variable is optional: `HUB_URL`, `DASHBOARD_URL`, `TORCH`, `HUB_WS_URL`, `HUB_HTTP_URL`, `DASHBOARD_SECRET_KEY`, `WS_PUBLIC_URL`, `OSM_USER_AGENT`, `MAP_TILE_PROVIDER`, `HUB_STATE_VOLUME`, `MOCK_DASHBOARD_PORT` | copy it to `.env` next to `compose.yaml`; `.env` is git-ignored and was not read | file |
+| `.env.example` | Every variable is optional: `HUB_URL`, `DASHBOARD_URL`, `TORCH`, `HUB_WS_URL`, `HUB_HTTP_URL`, `DASHBOARD_SECRET_KEY`, `WS_PUBLIC_URL`, `OSM_USER_AGENT`, `MAP_TILE_PROVIDER`, `HUB_STATE_VOLUME`, `MOCK_DASHBOARD_PORT`, `HUB_SCENE`, `SKYSIM_SCENARIO`, `SKYSIM_MODE`, `SKYSIM_SCENE`, `LP_NUM_THREADS` | copy it to `.env` next to `compose.yaml`; `.env` is git-ignored and was not read | file |
 
 Paths in the overlays resolve against the repository root, the folder of the first `-f` file.
 
@@ -90,10 +90,10 @@ With `infra/compose.isolated.yaml` no host port is published. Reach those servic
 | `detector`, `detector-demo` | `./services/detector/config.yaml` | `/app/config.yaml` | ro (file) | read **once** at start | same |
 | `detector` | `./services/detector/debug` | `/app/debug` | rw | yes: snapshots while `debug.enabled: true` (the committed value) | tmpfs |
 | `consumer` | `./services/hub-consumer/captured` | `/captured` | rw | yes: written frames | tmpfs |
-| `skysim` | `./services/skysim/config` | `/app/config` | rw | config edits apply live | ro |
+| `skysim` | `./services/skysim/config` | `/app/config` | rw | config and scenarios; `image`/`objects` edits apply live | ro |
 | `skysim` | `./services/skysim/scenes` | `/app/scenes` | rw | scene files | ro |
 | `skysim` | `./infra/cameras` | `/data/cameras` | ro | shared scene `skysim-scene.json` | ro |
-| `skysim` | `./services/skysim/output` | `/app/output` | rw | yes: truth log, probe output | tmpfs |
+| `skysim` | `./services/skysim/output` | `/app/output` | rw | yes: videos of recorded scenarios, truth log, probe output | tmpfs |
 
 Every bind-mount source exists. Single-file mounts point at files, not directories (checked by `tests/smoke/compose-smoke.sh`).
 
